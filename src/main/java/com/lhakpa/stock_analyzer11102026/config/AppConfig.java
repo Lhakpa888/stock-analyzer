@@ -1,0 +1,121 @@
+package com.lhakpa.stock_analyzer11102026.config;
+
+import com.lhakpa.stock_analyzer11102026.analysis.scoring.ScoringProperties;
+import com.lhakpa.stock_analyzer11102026.application.AnalysisService;
+import com.lhakpa.stock_analyzer11102026.application.ProviderGateway;
+import com.lhakpa.stock_analyzer11102026.application.ScanScheduler;
+import com.lhakpa.stock_analyzer11102026.application.ScanService;
+import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
+import com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary;
+import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanRunRepository;
+import com.lhakpa.stock_analyzer11102026.provider.FundamentalsProvider;
+import com.lhakpa.stock_analyzer11102026.provider.InstitutionalDataProvider;
+import com.lhakpa.stock_analyzer11102026.provider.MarketDataProvider;
+import com.lhakpa.stock_analyzer11102026.provider.UniverseProvider;
+import com.lhakpa.stock_analyzer11102026.provider.alpaca.AlpacaMarketDataProvider;
+import com.lhakpa.stock_analyzer11102026.provider.alpaca.AlpacaUniverseProvider;
+import com.lhakpa.stock_analyzer11102026.provider.demo.DemoFundamentalsProvider;
+import com.lhakpa.stock_analyzer11102026.provider.demo.DemoInstitutionalDataProvider;
+import com.lhakpa.stock_analyzer11102026.provider.demo.DemoMarketDataProvider;
+import com.lhakpa.stock_analyzer11102026.provider.demo.DemoUniverseProvider;
+import com.lhakpa.stock_analyzer11102026.provider.sec.SecCompanyFactsParser;
+import com.lhakpa.stock_analyzer11102026.provider.sec.SecEdgarFundamentalsProvider;
+import com.lhakpa.stock_analyzer11102026.provider.support.ResilientExecutor;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.web.client.RestClient;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
+
+@Configuration
+@EnableCaching
+@EnableScheduling
+@EnableConfigurationProperties({ScoringProperties.class, DataProperties.class, ScanProperties.class})
+public class AppConfig {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemDefaultZone();
+    }
+
+    @Bean
+    ProviderGateway providerGateway(DataProperties data, Clock clock) {
+        if (data.getMode() == DataProperties.Mode.DEMO) {
+            return new ProviderGateway(new DemoMarketDataProvider(clock), new DemoFundamentalsProvider(clock),
+                    new DemoInstitutionalDataProvider(clock));
+        }
+        DataProperties.Http http = data.getHttp();
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(Duration.ofMillis(http.getConnectTimeoutMillis()));
+        rf.setReadTimeout(Duration.ofMillis(http.getReadTimeoutMillis()));
+        RestClient client = RestClient.builder().requestFactory(rf).build();
+
+        MarketDataProvider market = new AlpacaMarketDataProvider(client, data.getAlpaca().getBaseUrl(),
+                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(), data.getAlpaca().getFeed(),
+                ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
+                        Duration.ofMillis(http.getAlpacaMinIntervalMillis())), clock);
+        FundamentalsProvider fundamentals = new SecEdgarFundamentalsProvider(client, data.getSec().getTickersUrl(),
+                data.getSec().getCompanyFactsUrl(), data.getSec().getUserAgent(),
+                ResilientExecutor.standard("SEC EDGAR", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
+                        Duration.ofMillis(http.getSecMinIntervalMillis())), new SecCompanyFactsParser(), clock);
+        return new ProviderGateway(market, fundamentals, new NotYetAvailableInstitutionalProvider());
+    }
+
+    @Bean
+    AnalysisService analysisService(ProviderGateway gateway, ScoringProperties scoring, AnalysisRunRepository repo,
+                                    Clock clock, DataProperties data) {
+        return new AnalysisService(gateway, scoring, repo, clock, data.getMode().name(), data.getBenchmarks());
+    }
+
+    @Bean
+    UniverseProvider universeProvider(DataProperties data, ScanProperties scan, Clock clock) {
+        if (data.getMode() == DataProperties.Mode.DEMO) {
+            return new DemoUniverseProvider();
+        }
+        DataProperties.Http http = data.getHttp();
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(Duration.ofMillis(http.getConnectTimeoutMillis()));
+        rf.setReadTimeout(Duration.ofMillis(http.getReadTimeoutMillis()));
+        RestClient client = RestClient.builder().requestFactory(rf).build();
+        return new AlpacaUniverseProvider(client,
+                data.getAlpaca().getTradingBaseUrl(), data.getAlpaca().getBaseUrl(), data.getAlpaca().getFeed(),
+                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(),
+                new AlpacaUniverseProvider.Selection(scan.getMinPrice(), scan.getMaxPrice(),
+                        scan.getUniverseMax(), 200),
+                ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
+                        Duration.ofMillis(http.getAlpacaMinIntervalMillis())));
+    }
+
+    @Bean
+    ScanService scanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
+                            ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
+                            Clock clock, DataProperties data) {
+        return new ScanService(analysis, universe, scan, scoring, runs, candidates, clock, data.getMode().name());
+    }
+
+    @Bean
+    ScanScheduler scanScheduler(ScanService scanService, ScanProperties scan) {
+        return new ScanScheduler(scanService, scan);
+    }
+
+    /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */
+    static final class NotYetAvailableInstitutionalProvider implements InstitutionalDataProvider {
+        @Override
+        public Optional<HoldingsSummary> holdings(String ticker) {
+            return Optional.empty();
+        }
+
+        @Override
+        public String name() {
+            return "SEC 13F (not yet implemented — Phase 3)";
+        }
+    }
+}

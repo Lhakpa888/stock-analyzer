@@ -1,0 +1,126 @@
+package com.lhakpa.stock_analyzer11102026.api;
+
+import com.lhakpa.stock_analyzer11102026.application.ScanService;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanRunEntity;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** End-to-end over the real Spring context in demo mode, H2 + Flyway. */
+@SpringBootTest(properties = {"app.data.mode=demo", "app.scan.enabled=false",
+        "spring.datasource.url=jdbc:h2:mem:api-it;DB_CLOSE_DELAY=-1"})
+@AutoConfigureMockMvc
+class ApiIntegrationTest {
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    ScanService scanService;
+
+    @Test
+    void analysisEndpointReturnsExplainableReportAndRecordsHistory() throws Exception {
+        mvc.perform(get("/api/v1/stocks/AAPL/analysis"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ticker").value("AAPL"))
+                .andExpect(jsonPath("$.synthetic").value(true))
+                .andExpect(jsonPath("$.canSlim.components", hasSize(7)))
+                .andExpect(jsonPath("$.classification.classification", notNullValue()))
+                .andExpect(jsonPath("$.explanation.whatInvalidates", notNullValue()))
+                .andExpect(jsonPath("$.technical.rsi14", notNullValue()));
+
+        mvc.perform(get("/api/v1/stocks/AAPL/history"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()", greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    void pricesEndpointReturnsBarsAndAverages() throws Exception {
+        mvc.perform(get("/api/v1/stocks/MSFT/prices").param("timeframe", "WEEKLY"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timeframe").value("WEEKLY"))
+                .andExpect(jsonPath("$.bars.length()", greaterThanOrEqualTo(52)));
+    }
+
+    @Test
+    void marketRegimeAndMetaEndpoints() throws Exception {
+        mvc.perform(get("/api/v1/market/regime")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.regime", notNullValue()));
+        mvc.perform(get("/api/v1/meta")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataMode").value("DEMO"))
+                .andExpect(jsonPath("$.weights.c").value(20.0));
+    }
+
+    @Test
+    void unknownTickerIs404() throws Exception {
+        mvc.perform(get("/api/v1/stocks/ZZZZ/analysis")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void completedScanIsServedByRadarAndHistoryEndpoints() throws Exception {
+        ScanRunEntity run = scanService.scan("MANUAL");
+
+        mvc.perform(get("/api/v1/radar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.run.dataMode").value("DEMO"))
+                .andExpect(jsonPath("$.regime.regime", notNullValue()))
+                .andExpect(jsonPath("$.candidates", notNullValue()));
+
+        mvc.perform(get("/api/v1/scans/{id}", run.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(run.getId()))
+                .andExpect(jsonPath("$.universeSize").value(6))
+                .andExpect(jsonPath("$.analyzedCount").value(6));
+
+        mvc.perform(get("/api/v1/scans/{id}/candidates", run.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(run.getCandidateCount()));
+
+        mvc.perform(get("/api/v1/scans"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()", greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    void unknownScanIs404ProblemDetail() throws Exception {
+        mvc.perform(get("/api/v1/scans/{id}", 999_999))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void manualScanTriggerIsAccepted() throws Exception {
+        int before = scanService.recentRuns().size();
+        mvc.perform(post("/api/v1/scans"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("RUNNING"))
+                .andExpect(jsonPath("$.triggerSource").value("MANUAL"));
+
+        long deadline = System.currentTimeMillis() + 60_000;
+        while (scanService.recentRuns().stream().anyMatch(r -> "RUNNING".equals(r.status()))
+                || scanService.recentRuns().size() <= before) {
+            if (System.currentTimeMillis() > deadline) {
+                throw new AssertionError("manual scan did not finish within 60s");
+            }
+            Thread.sleep(100);
+        }
+        org.assertj.core.api.Assertions.assertThat(scanService.recentRuns())
+                .anyMatch(r -> "MANUAL".equals(r.triggerSource()) && "COMPLETED".equals(r.status()));
+    }
+
+    @Test
+    void openApiDocsAreServed() throws Exception {
+        mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+    }
+}

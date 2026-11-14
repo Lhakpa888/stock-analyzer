@@ -1,0 +1,60 @@
+{
+  "cik": 1234567,
+  "entityName": "Sample Corp",
+  "facts": {
+    "dei": {
+      "EntityCommonStockSharesOutstanding": {
+        "units": {
+          "shares": [
+            {"end": "2026-04-20", "val": 100000000, "accn": "a6", "fy": 2026, "fp": "Q1", "form": "10-Q", "filed": "2026-05-01"}
+          ]
+        }
+      }
+    },
+    "us-gaap": {
+      "EarningsPerShareDiluted": {
+        "units": {
+          "USD/shares": [
+            {"start": "2025-01-01", "end": "2025-03-31", "val": 1.00, "accn": "a1", "fy": 2025, "fp": "Q1", "form": "10-Q", "filed": "2025-05-01"},
+            {"start": "2025-04-01", "end": "2025-06-30", "val": 1.10, "accn": "a2", "fy": 2025, "fp": "Q2", "form": "10-Q", "filed": "2025-08-01"},
+            {"start": "2025-01-01", "end": "2025-06-30", "val": 2.10, "accn": "a2", "fy": 2025, "fp": "Q2", "form": "10-Q", "filed": "2025-08-01"},
+            {"start": "2025-07-01", "end": "2025-09-30", "val": 1.20, "accn": "a3", "fy": 2025, "fp": "Q3", "form": "10-Q", "filed": "2025-11-01"},
+            {"start": "2025-01-01", "end": "2025-12-31", "val": 4.60, "accn": "a4", "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-15"},
+            {"start": "2026-01-01", "end": "2026-03-31", "val": 1.50, "accn": "a6", "fy": 2026, "fp": "Q1", "form": "10-Q", "filed": "2026-05-01"},
+            {"start": "2025-01-01", "end": "2025-03-31", "val": 1.00, "accn": "a6", "fy": 2026, "fp": "Q1", "form": "10-Q", "filed": "2026-05-01"}
+          ]
+        }
+      },
+      "Revenues": {
+        "units": {
+          "USD": [
+            {"start": "2025-01-01", "end": "2025-03-31", "val": 100, "accn": "a1", "fy": 2025, "fp": "Q1", "form": "10-Q", "filed": "2025-05-01"}
+          ]
+        }
+      },
+      "RevenueFromContractWithCustomerExcludingAssessedTax": {
+        "units": {
+          "USD": [
+            {"start": "2025-01-01", "end": "2025-03-31", "val": 100, "accn": "a6", "fy": 2026, "fp": "Q1", "form": "10-Q", "filed": "2026-05-01"},
+            {"start": "2026-01-01", "end": "2026-03-31", "val": 130, "accn": "a6", "fy": 2026, "fp": "Q1", "form": "10-Q", "filed": "2026-05-01"}
+          ]
+        }
+      },
+      "NetIncomeLoss": {
+        "units": {
+          "USD": [
+            {"start": "2024-01-01", "end": "2024-12-31", "val": 400, "accn": "a0", "fy": 2024, "fp": "FY", "form": "10-K", "filed": "2025-02-15"},
+            {"start": "2025-01-01", "end": "2025-12-31", "val": 460, "accn": "a4", "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-15"}
+          ]
+        }
+      },
+      "StockholdersEquity": {
+        "units": {
+          "USD": [
+            {"end": "2025-12-31", "val": 2000, "accn": "a4", "fy": 2025, "fp": "FY", "form": "10-K", "filed": "2026-02-15"}
+          ]
+        }
+      }
+    }
+  }
+}

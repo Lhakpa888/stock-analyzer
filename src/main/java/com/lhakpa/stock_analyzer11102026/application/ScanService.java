@@ -1,0 +1,180 @@
+package com.lhakpa.stock_analyzer11102026.application;
+
+import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeResult;
+import com.lhakpa.stock_analyzer11102026.analysis.opportunity.OpportunityAssessment;
+import com.lhakpa.stock_analyzer11102026.analysis.opportunity.OpportunityClassifier;
+import com.lhakpa.stock_analyzer11102026.analysis.scoring.ScoringProperties;
+import com.lhakpa.stock_analyzer11102026.analysis.technical.TradeSetup;
+import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
+import com.lhakpa.stock_analyzer11102026.domain.Timeframe;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateEntity;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanRunEntity;
+import com.lhakpa.stock_analyzer11102026.persistence.ScanRunRepository;
+import com.lhakpa.stock_analyzer11102026.provider.UniverseProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Runs the daily opportunity scan: universe → per-ticker analysis → eligibility filters →
+ * opportunity classification → ranked persistence. Per-ticker failures are counted and skipped;
+ * they never abort the scan or fabricate results.
+ */
+public class ScanService {
+
+    private static final Logger log = LoggerFactory.getLogger(ScanService.class);
+
+    private final AnalysisService analysis;
+    private final UniverseProvider universe;
+    private final ScanProperties scan;
+    private final ScoringProperties scoring;
+    private final ScanRunRepository runs;
+    private final ScanCandidateRepository candidates;
+    private final Clock clock;
+    private final String dataMode;
+    private final OpportunityClassifier classifier;
+
+    public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
+                       ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
+                       Clock clock, String dataMode) {
+        this.analysis = analysis;
+        this.universe = universe;
+        this.scan = scan;
+        this.scoring = scoring;
+        this.runs = runs;
+        this.candidates = candidates;
+        this.clock = clock;
+        this.dataMode = dataMode;
+        this.classifier = new OpportunityClassifier(scoring);
+    }
+
+    /** Synchronous scan. Returns the completed (or failed) run entity. */
+    public ScanRunEntity scan(String trigger) {
+        Instant started = clock.instant();
+        ScanRunEntity run = runs.save(new ScanRunEntity(trigger, dataMode, started));
+        int analyzed = 0;
+        int skipped = 0;
+        List<ScanCandidateEntity> found = new ArrayList<>();
+        try {
+            List<String> tickers = universe.tickers();
+            if (tickers.size() > scan.getUniverseMax()) {
+                tickers = tickers.subList(0, scan.getUniverseMax());
+            }
+            MarketRegimeResult regime = analysis.marketRegime();
+            double minCanSlim = scan.getMinCanSlim() != null ? scan.getMinCanSlim() : scoring.getWatchlistCanSlim();
+
+            for (String ticker : tickers) {
+                try {
+                    AnalysisReport report = analysis.analyze(ticker, Timeframe.DAILY);
+                    analyzed++;
+                    Optional<OpportunityAssessment> a = classifier.classify(report);
+                    if (a.isEmpty()) {
+                        skipped++;
+                        log.debug("scan ticker={} skipped: CAN SLIM {} below watchlist floor", ticker,
+                                report.canSlim().total());
+                        continue;
+                    }
+                    String reject = eligibilityReject(report, regime.regime().name(), minCanSlim);
+                    if (reject != null) {
+                        skipped++;
+                        log.debug("scan ticker={} state={} excluded: {}", ticker, a.get().state(), reject);
+                        continue;
+                    }
+                    found.add(toCandidate(run.getId(), report, a.get()));
+                } catch (RuntimeException e) {
+                    skipped++;
+                    log.warn("scan ticker={} failed: {}", ticker, e.getMessage());
+                }
+            }
+
+            found.sort(Comparator.comparingDouble(ScanCandidateEntity::getCanSlimScore).reversed()
+                    .thenComparing(ScanCandidateEntity::getTicker));
+            for (int i = 0; i < found.size(); i++) {
+                found.set(i, withRank(found.get(i), i + 1));
+            }
+            candidates.saveAll(found);
+            run.complete(tickers.size(), analyzed, found.size(), skipped, clock.instant());
+            log.info("scan run={} trigger={} universe={} analyzed={} candidates={} skipped={}", run.getId(), trigger,
+                    tickers.size(), analyzed, found.size(), skipped);
+        } catch (RuntimeException e) {
+            run.fail(e.getMessage(), clock.instant());
+            runs.save(run);
+            log.error("scan run={} failed: {}", run.getId(), e.getMessage(), e);
+            throw e;
+        }
+        return runs.save(run);
+    }
+
+    /** Latest completed-or-running run with its candidates, or null when no scan has ever run. */
+    public Optional<RadarResponse> latestRadar() {
+        return runs.findTopByOrderByStartedAtDesc().map(run -> new RadarResponse(ScanRunView.from(run),
+                analysis.marketRegime(), candidates.findByScanRunIdOrderByRankAsc(run.getId()).stream()
+                        .map(CandidateView::from).toList()));
+    }
+
+    public Optional<ScanRunView> run(Long id) {
+        return runs.findById(id).map(ScanRunView::from);
+    }
+
+    public List<CandidateView> candidates(Long runId) {
+        return candidates.findByScanRunIdOrderByRankAsc(runId).stream().map(CandidateView::from).toList();
+    }
+
+    public List<ScanRunView> recentRuns() {
+        return runs.findTop20ByOrderByStartedAtDesc().stream().map(ScanRunView::from).toList();
+    }
+
+    /** Returns null when eligible, otherwise the reason for exclusion. */
+    private String eligibilityReject(AnalysisReport r, String regime, double minCanSlim) {
+        Double price = r.technical().lastClose();
+        if (price == null) {
+            return "no last price";
+        }
+        if (price < scan.getMinPrice() || price > scan.getMaxPrice()) {
+            return "price outside configured range";
+        }
+        Double adv = r.technical().avgDollarVolume50();
+        if (adv == null || adv < scan.getMinAvgDollarVolume50()) {
+            return "dollar liquidity below minimum";
+        }
+        if (r.canSlim().total() < minCanSlim) {
+            return "CAN SLIM below minimum";
+        }
+        if (r.technicalScore().points() < scan.getMinTechnical()) {
+            return "technical score below minimum";
+        }
+        if (!scan.getAllowedRegimes().isEmpty() && !scan.getAllowedRegimes().contains(regime)) {
+            return "market regime not allowed";
+        }
+        return null;
+    }
+
+    private ScanCandidateEntity toCandidate(Long runId, AnalysisReport r, OpportunityAssessment a) {
+        TradeSetup s = r.tradeSetup();
+        Double bestRr = s.scenarios().stream().map(TradeSetup.RewardScenario::riskReward)
+                .filter(java.util.Objects::nonNull).max(Double::compareTo).orElse(null);
+        String reasons = String.join("\n", a.reasons());
+        return new ScanCandidateEntity(runId, r.ticker(), r.companyName(), a.state().name(), 0, r.canSlim().total(),
+                r.technicalScore().points(), r.institutionalConviction().points(), r.canSlim().completenessPct(),
+                r.marketRegime().regime().name(), r.technical().lastClose(), r.asOf(), s.entry(), s.stop(), bestRr,
+                s.pattern() == null ? null : s.pattern().name(), reasons, clock.instant());
+    }
+
+    /** Entities are immutable in practice; rebuild with rank since JPA merge on a fresh instance is simplest. */
+    private ScanCandidateEntity withRank(ScanCandidateEntity e, int rank) {
+        return new ScanCandidateEntity(e.getScanRunId(), e.getTicker(), e.getCompanyName(), e.getState(), rank,
+                e.getCanSlimScore(), e.getTechnicalScore(), e.getInstitutionalScore(), e.getCompletenessPct(),
+                e.getRegime(), e.getLastPrice(), e.getAsOfDate(), e.getEntryLevel(), e.getInvalidationLevel(),
+                e.getBestRiskReward(), e.getSetupPattern(), e.getReasons(), e.getCreatedAt());
+    }
+
+    public record RadarResponse(ScanRunView run, MarketRegimeResult regime, List<CandidateView> candidates) {
+    }
+}

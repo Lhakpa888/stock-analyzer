@@ -1,0 +1,52 @@
+# Implementation Gap Report — Stock Opportunity Radar
+
+Audit date: 2026-11-10. Backend: Java 17 / Spring Boot 4.1.2. **145 tests, 0 failures.**
+
+## What exists and is verified
+
+| Area | Status | Notes |
+|---|---|---|
+| CAN SLIM engine (C,A,N,S,L,I,M) | ✅ Complete | Point-in-time fundamentals, explainable `ComponentScore`s, configurable weights/thresholds |
+| Technical analysis | ✅ Complete | SMA/EMA/RSI/MACD/ATR/rel-volume/VWAP, pivot & pattern detection, `TradeSetup` with entry/stop/R:R |
+| Market regime | ✅ Complete | SPY/QQQ health scoring → FAVORABLE/UNCERTAIN/UNFAVORABLE/UNKNOWN |
+| Classification | ✅ Partial | `ResearchClassifier` → STRONG_BUY_CANDIDATE / WATCHLIST / AVOID / INSUFFICIENT_DATA |
+| Institutional data | ✅ Partial | HoldingsSummary + conviction scorer; **live 13F ingestion not implemented** (placeholder provider); Dataroma intentionally excluded (ToS) — SEC 13F is the authorized path |
+| Market data providers | ✅ Complete | Alpaca (adjusted bars, pagination, retries, rate limit), SEC EDGAR XBRL, deterministic demo fixtures |
+| Resilience | ✅ Complete | Retry w/ backoff, min-interval rate limiting, TTL cache, data-quality validation (stale/split/invalid bars) |
+| Persistence | ✅ Partial | `analysis_run` history only; **no scan runs, candidates, watchlist, alerts, or outcomes tables** |
+| REST API | ✅ Partial | Per-ticker analysis/prices/history/regime/meta; **no scan/radar/watchlist/alert endpoints** |
+| Scheduling | ❌ Missing | `app.scan.*` properties reserved; no `@Scheduled` job, no market-calendar awareness |
+| Universe selection | ❌ Missing | No stock universe provider or eligibility filters (price/volume/mcap/sector) |
+| Opportunity states | ❌ Missing | READY_FOR_REVIEW / APPROACHING_ENTRY / WATCHLIST / INVALIDATED / INSUFFICIENT_DATA engine not built |
+| Smart alerts | ❌ Missing | No alert entities, triggers, dedup, cooldown, or delivery |
+| 30/60/90-day analyzer | ❌ Missing | No horizon module or scenario engine |
+| Backtesting | ❌ Missing | No point-in-time simulation, costs, or performance metrics |
+| Frontend | ❌ Missing | No React app exists yet — dashboard must be built |
+| Docs | ⚠️ Partial | `docs/RESEARCH.md`, `docs/ARCHITECTURE.md` exist; README, `.env.example`, `docker-compose.yml` missing |
+
+## Phase 2 scope (this iteration)
+
+Daily scan pipeline: universe provider → per-ticker analysis → eligibility filters →
+opportunity classification → ranked persistence → scheduled + manual trigger → radar API.
+
+Deferred to later phases: alerts (P3), horizon analyzer (P4), backtesting (P5), React dashboard,
+market-holiday calendar (P6 — cron + weekend guard for now), live 13F ingestion (P6).
+
+## Phase 2 status — backend done, 164 tests green
+
+- **Opportunity engine**: `OpportunityClassifier` (rules documented in its Javadoc, first match wins:
+  INSUFFICIENT_DATA → INVALIDATED → READY_FOR_REVIEW → APPROACHING_ENTRY → WATCHLIST → not a candidate).
+- **Universe**: `UniverseProvider` with demo + Alpaca `/v2/assets` implementations.
+- **Pipeline**: `ScanService` (filters: price, dollar liquidity, CAN SLIM, technical, regime), ranked
+  persistence (`scan_run`, `scan_candidate`, Flyway V2); a failure on one ticker is counted and skipped.
+- **Scheduling**: `ScanScheduler` (cron in America/New_York, weekend guard); `POST /api/v1/scans` for manual runs.
+- **API**: `GET /api/v1/radar`, `/scans`, `/scans/{id}`, `/scans/{id}/candidates`; 404s returned as RFC 9457 errors.
+
+Known limitations:
+- Demo profile `AMD` (synthetic) was added so the default filters produce a radar candidate
+  (WATCHLIST, CAN SLIM 75 on 2026-11-10). Demo prices are a random walk ending at the system date,
+  so the demo radar contents change from day to day. Unit tests pin the clock; the API integration
+  tests check structure, not candidate counts.
+- No market-holiday calendar yet; holiday runs fall back to stale-bar warnings.
+- Market-cap and sector filters need a reference-data provider (not yet available).
+- Manual scan trigger has no authentication and no single-flight guard (Phase 6).
