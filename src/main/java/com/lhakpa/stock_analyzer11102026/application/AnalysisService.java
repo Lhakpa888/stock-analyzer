@@ -3,6 +3,8 @@ package com.lhakpa.stock_analyzer11102026.application;
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimInput;
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimResult;
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimScorer;
+import com.lhakpa.stock_analyzer11102026.analysis.health.FinancialHealthResult;
+import com.lhakpa.stock_analyzer11102026.analysis.health.FinancialHealthScorer;
 import com.lhakpa.stock_analyzer11102026.analysis.institutional.InstitutionalConvictionScorer;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeAnalyzer;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeResult;
@@ -63,6 +65,7 @@ public class AnalysisService {
     private final TradeSetupEvaluator setupEvaluator;
     private final ResearchClassifier classifier;
     private final ExplanationGenerator explanations;
+    private final FinancialHealthScorer healthScorer = new FinancialHealthScorer();
 
     public AnalysisService(ProviderGateway gateway, ScoringProperties props, AnalysisRunRepository repository, Clock clock,
                            String dataMode, List<String> benchmarks) {
@@ -121,6 +124,7 @@ public class AnalysisService {
         ComponentScore techScore = technicalScorer.score(tech);
         ComponentScore conviction = convictionScorer.score(holdings, today);
         TradeSetup setup = setupEvaluator.evaluate(tech);
+        FinancialHealthResult health = healthScorer.score(fundamentals, daily.last().close());
         ClassificationResult cls = classifier.classify(new ClassificationInput(canSlim.total(), techScore.points(),
                 regime.regime(), canSlim.components(), setup, canSlim.completenessPct()));
 
@@ -148,7 +152,7 @@ public class AnalysisService {
 
         AnalysisReport report = new AnalysisReport(ticker, fundamentals.companyName(), timeframe, daily.last().date(),
                 clock.instant(), CALCULATION_VERSION, dataMode, synthetic, cls, canSlim, techScore, conviction,
-                canSlim.completenessPct(), tech, setup, regime, holdings, strengths, weaknesses,
+                health, canSlim.completenessPct(), tech, setup, regime, holdings, strengths, weaknesses,
                 List.copyOf(unavailable), warnings, sources, explanation, DISCLAIMER);
 
         repository.save(new AnalysisRunEntity(ticker, timeframe.name(), cls.classification().name(), canSlim.total(),

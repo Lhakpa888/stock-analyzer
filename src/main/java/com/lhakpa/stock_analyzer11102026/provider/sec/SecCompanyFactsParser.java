@@ -13,10 +13,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Parses SEC EDGAR XBRL "companyfacts" JSON into point-in-time {@link FinancialFact}s.
@@ -43,26 +46,55 @@ public class SecCompanyFactsParser {
         TAGS.put(Metric.NET_INCOME, List.of(new Tag("us-gaap", "NetIncomeLoss", "USD")));
         TAGS.put(Metric.STOCKHOLDERS_EQUITY, List.of(new Tag("us-gaap", "StockholdersEquity", "USD")));
         TAGS.put(Metric.SHARES_OUTSTANDING, List.of(new Tag("dei", "EntityCommonStockSharesOutstanding", "shares")));
+        TAGS.put(Metric.TOTAL_ASSETS, List.of(new Tag("us-gaap", "Assets", "USD")));
+        TAGS.put(Metric.CURRENT_ASSETS, List.of(new Tag("us-gaap", "AssetsCurrent", "USD")));
+        TAGS.put(Metric.CURRENT_LIABILITIES, List.of(new Tag("us-gaap", "LiabilitiesCurrent", "USD")));
+        TAGS.put(Metric.CASH, List.of(new Tag("us-gaap", "CashAndCashEquivalentsAtCarryingValue", "USD")));
+        TAGS.put(Metric.LONG_TERM_DEBT, List.of(new Tag("us-gaap", "LongTermDebt", "USD"),
+                new Tag("us-gaap", "LongTermDebtNoncurrent", "USD")));
+        TAGS.put(Metric.GROSS_PROFIT, List.of(new Tag("us-gaap", "GrossProfit", "USD")));
+        TAGS.put(Metric.OPERATING_INCOME, List.of(new Tag("us-gaap", "OperatingIncomeLoss", "USD")));
+        TAGS.put(Metric.INTEREST_EXPENSE, List.of(new Tag("us-gaap", "InterestExpense", "USD"),
+                new Tag("us-gaap", "InterestExpenseNonoperating", "USD")));
+        TAGS.put(Metric.OPERATING_CASH_FLOW, List.of(
+                new Tag("us-gaap", "NetCashProvidedByUsedInOperatingActivities", "USD")));
+        TAGS.put(Metric.CAPEX, List.of(new Tag("us-gaap", "PaymentsToAcquirePropertyPlantAndEquipment", "USD"),
+                new Tag("us-gaap", "PaymentsToAcquireProductiveAssets", "USD")));
     }
+
+    /** Diluted EPS falls back to basic only when the company never reports diluted EPS. */
+    private static final Set<Metric> FIRST_TAG_ONLY = EnumSet.of(Metric.EPS_DILUTED);
+
+    /**
+     * Alternative tags differ slightly in scope, so values are never merged for the same period: a later tag only
+     * fills periods the preferred tags lack (companies switch tags over the years).
+     */
+    private static final Set<Metric> FALLBACK_PER_PERIOD = EnumSet.of(Metric.LONG_TERM_DEBT,
+            Metric.INTEREST_EXPENSE, Metric.CAPEX);
 
     public FundamentalsSnapshot parse(JsonNode root, String ticker, Instant retrievedAt) {
         JsonNode facts = root.path("facts");
         List<FinancialFact> out = new ArrayList<>();
         for (Map.Entry<Metric, List<Tag>> e : TAGS.entrySet()) {
             Metric metric = e.getKey();
-            boolean useBasicOnlyIfNoDiluted = metric == Metric.EPS_DILUTED;
+            boolean firstTagOnly = FIRST_TAG_ONLY.contains(metric);
+            boolean fallbackPerPeriod = FALLBACK_PER_PERIOD.contains(metric);
             List<FinancialFact> metricFacts = new ArrayList<>();
+            Set<String> coveredPeriods = new HashSet<>();
             for (Tag tag : e.getValue()) {
-                if (useBasicOnlyIfNoDiluted && !metricFacts.isEmpty()) {
+                if (firstTagOnly && !metricFacts.isEmpty()) {
                     break;
                 }
+                List<FinancialFact> tagFacts = new ArrayList<>();
                 JsonNode arr = facts.path(tag.taxonomy()).path(tag.name()).path("units").path(tag.unit());
                 for (JsonNode n : arr) {
                     FinancialFact f = toFact(metric, n);
-                    if (f != null) {
-                        metricFacts.add(f);
+                    if (f != null && !(fallbackPerPeriod && coveredPeriods.contains(periodKey(f)))) {
+                        tagFacts.add(f);
                     }
                 }
+                tagFacts.forEach(f -> coveredPeriods.add(periodKey(f)));
+                metricFacts.addAll(tagFacts);
             }
             List<FinancialFact> deduped = dedupe(metricFacts);
             out.addAll(deduped);
@@ -117,6 +149,10 @@ public class SecCompanyFactsParser {
     private static LocalDate date(JsonNode n) {
         String s = n.asString(null);
         return s == null || s.isBlank() ? null : LocalDate.parse(s);
+    }
+
+    private static String periodKey(FinancialFact f) {
+        return f.periodType() + "|" + f.periodStart() + "|" + f.periodEnd();
     }
 
     private static List<FinancialFact> dedupe(List<FinancialFact> facts) {

@@ -42,7 +42,8 @@ class OpportunityClassifierTest {
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, List.of());
         return new AnalysisReport("X", "X Co", Timeframe.DAILY, LocalDate.now(), null, "v", "DEMO", true,
-                new ClassificationResult(null, List.of(), List.of()), can, techScore, inst, completeness, snap, setup,
+                new ClassificationResult(null, List.of(), List.of()), can, techScore, inst, null, completeness, snap,
+                setup,
                 new MarketRegimeResult(regime, LocalDate.now(), List.of(), List.of(), List.of()),
                 (HoldingsSummary) null, List.of(), List.of(), List.of(), List.of(), List.of(), null, "d");
     }

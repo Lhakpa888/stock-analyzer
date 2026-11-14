@@ -1,6 +1,7 @@
 package com.lhakpa.stock_analyzer11102026.application;
 
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimResult;
+import com.lhakpa.stock_analyzer11102026.analysis.health.FinancialHealthResult;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeResult;
 import com.lhakpa.stock_analyzer11102026.analysis.scoring.ClassificationResult;
 import com.lhakpa.stock_analyzer11102026.analysis.scoring.ComponentScore;
@@ -14,7 +15,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Full, traceable research report for one ticker. The three scores are intentionally kept separate. */
+/** Full, traceable research report for one ticker. The scores are intentionally kept separate. */
 public record AnalysisReport(
         String ticker,
         String companyName,
@@ -28,6 +29,7 @@ public record AnalysisReport(
         CanSlimResult canSlim,
         ComponentScore technicalScore,
         ComponentScore institutionalConviction,
+        FinancialHealthResult financialHealth,
         double dataCompletenessPct,
         TechnicalSnapshot technical,
         TradeSetup tradeSetup,

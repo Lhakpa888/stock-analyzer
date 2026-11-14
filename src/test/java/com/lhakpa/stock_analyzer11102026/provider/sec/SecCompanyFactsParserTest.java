@@ -22,6 +22,66 @@ class SecCompanyFactsParserTest {
         }
     }
 
+    static String fact(String end, String start, double val, String filed) {
+        return "{\"end\":\"" + end + "\"," + (start == null ? "" : "\"start\":\"" + start + "\",")
+                + "\"val\":" + val + ",\"filed\":\"" + filed + "\",\"form\":\"10-K\",\"fy\":2025,\"fp\":\"FY\"}";
+    }
+
+    static String tag(String name, String unit, String... facts) {
+        return "\"" + name + "\":{\"units\":{\"" + unit + "\":[" + String.join(",", facts) + "]}}";
+    }
+
+    @Test
+    void parsesFinancialHealthTagsAndPrefersFirstAvailableDebtTag() throws Exception {
+        String bs = "2025-12-31", filed = "2026-02-15", start = "2025-01-01";
+        String json = "{\"cik\":1,\"entityName\":\"Health Co\",\"facts\":{\"us-gaap\":{"
+                + String.join(",",
+                tag("Assets", "USD", fact(bs, null, 200, filed)),
+                tag("AssetsCurrent", "USD", fact(bs, null, 80, filed)),
+                tag("LiabilitiesCurrent", "USD", fact(bs, null, 40, filed)),
+                tag("CashAndCashEquivalentsAtCarryingValue", "USD", fact(bs, null, 20, filed)),
+                tag("LongTermDebt", "USD", fact(bs, null, 30, filed)),
+                tag("LongTermDebtNoncurrent", "USD", fact(bs, null, 25, filed)),
+                tag("GrossProfit", "USD", fact(bs, start, 250, filed)),
+                tag("OperatingIncomeLoss", "USD", fact(bs, start, 125, filed)),
+                tag("InterestExpense", "USD", fact(bs, start, 5, filed)),
+                tag("NetCashProvidedByUsedInOperatingActivities", "USD", fact(bs, start, 110, filed)),
+                tag("PaymentsToAcquirePropertyPlantAndEquipment", "USD", fact(bs, start, 20, filed)))
+                + "}}}";
+
+        FundamentalsSnapshot s = new SecCompanyFactsParser()
+                .parse(JsonMapper.builder().build().readTree(json), "hlth", Instant.EPOCH);
+
+        assertThat(s.latestInstant(Metric.TOTAL_ASSETS).orElseThrow().value()).isEqualTo(200);
+        assertThat(s.latestInstant(Metric.CURRENT_ASSETS).orElseThrow().value()).isEqualTo(80);
+        assertThat(s.latestInstant(Metric.CURRENT_LIABILITIES).orElseThrow().value()).isEqualTo(40);
+        assertThat(s.latestInstant(Metric.CASH).orElseThrow().value()).isEqualTo(20);
+        assertThat(s.instants(Metric.LONG_TERM_DEBT)).extracting(FinancialFact::value).containsExactly(30.0);
+        assertThat(s.annual(Metric.GROSS_PROFIT)).extracting(FinancialFact::value).containsExactly(250.0);
+        assertThat(s.annual(Metric.OPERATING_INCOME)).extracting(FinancialFact::value).containsExactly(125.0);
+        assertThat(s.annual(Metric.INTEREST_EXPENSE)).extracting(FinancialFact::value).containsExactly(5.0);
+        assertThat(s.annual(Metric.OPERATING_CASH_FLOW)).extracting(FinancialFact::value).containsExactly(110.0);
+        assertThat(s.annual(Metric.CAPEX)).extracting(FinancialFact::value).containsExactly(20.0);
+        assertThat(s.annual(Metric.OPERATING_CASH_FLOW).get(0).filed()).isEqualTo(LocalDate.parse(filed));
+    }
+
+    @Test
+    void fallbackTagFillsOnlyPeriodsMissingFromThePreferredTag() throws Exception {
+        String json = "{\"cik\":1,\"facts\":{\"us-gaap\":{" + String.join(",",
+                tag("PaymentsToAcquirePropertyPlantAndEquipment", "USD",
+                        fact("2012-01-29", "2011-01-31", 100, "2012-03-13"),
+                        fact("2025-01-26", "2024-01-29", 3000, "2025-02-26")),
+                tag("PaymentsToAcquireProductiveAssets", "USD",
+                        fact("2025-01-26", "2024-01-29", 3200, "2025-02-26"),
+                        fact("2026-01-25", "2025-01-27", 6000, "2026-02-25")))
+                + "}}}";
+
+        FundamentalsSnapshot s = new SecCompanyFactsParser()
+                .parse(JsonMapper.builder().build().readTree(json), "X", Instant.EPOCH);
+
+        assertThat(s.annual(Metric.CAPEX)).extracting(FinancialFact::value).containsExactly(100.0, 3000.0, 6000.0);
+    }
+
     @Test
     void parsesQuarterlyEpsAndIgnoresYearToDateDurations() throws Exception {
         List<FinancialFact> q = parseSample().quarterly(Metric.EPS_DILUTED);

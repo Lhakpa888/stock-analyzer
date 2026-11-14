@@ -37,7 +37,11 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.canSlim.components", hasSize(7)))
                 .andExpect(jsonPath("$.classification.classification", notNullValue()))
                 .andExpect(jsonPath("$.explanation.whatInvalidates", notNullValue()))
-                .andExpect(jsonPath("$.technical.rsi14", notNullValue()));
+                .andExpect(jsonPath("$.technical.rsi14", notNullValue()))
+                .andExpect(jsonPath("$.financialHealth.methodologyVersion").value("health-2026.11-v1"))
+                .andExpect(jsonPath("$.financialHealth.rating", notNullValue()))
+                .andExpect(jsonPath("$.financialHealth.components", hasSize(6)))
+                .andExpect(jsonPath("$.financialHealth.valuation.unavailable", notNullValue()));
 
         mvc.perform(get("/api/v1/stocks/AAPL/history"))
                 .andExpect(status().isOk())
@@ -108,8 +112,11 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.triggerSource").value("MANUAL"));
 
         long deadline = System.currentTimeMillis() + 60_000;
-        while (scanService.recentRuns().stream().anyMatch(r -> "RUNNING".equals(r.status()))
-                || scanService.recentRuns().size() <= before) {
+        while (true) {
+            var runs = scanService.recentRuns();
+            if (runs.size() > before && runs.stream().noneMatch(r -> "RUNNING".equals(r.status()))) {
+                break;
+            }
             if (System.currentTimeMillis() > deadline) {
                 throw new AssertionError("manual scan did not finish within 60s");
             }
