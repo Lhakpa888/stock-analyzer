@@ -1,0 +1,145 @@
+package com.lhakpa.stock_analyzer11102026.paper;
+
+import com.lhakpa.stock_analyzer11102026.analysis.scoring.ScoringProperties;
+import com.lhakpa.stock_analyzer11102026.domain.PriceBar;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
+import com.lhakpa.stock_analyzer11102026.testsupport.TestSeries;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+
+class PaperTradingServiceTest {
+
+    PriceBarStore bars;
+    PaperPositionStore positions;
+    PaperTradingService service;
+
+    @BeforeEach
+    void setUp() {
+        DriverManagerDataSource ds = new DriverManagerDataSource(
+                "jdbc:h2:mem:paper-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().dataSource(ds).load().migrate();
+        bars = new PriceBarStore(new JdbcTemplate(ds));
+        positions = new PaperPositionStore(new JdbcTemplate(ds));
+        service = new PaperTradingService(positions, bars, new ScoringProperties());
+    }
+
+    static List<PriceBar> series(double... closes) {
+        List<PriceBar> out = new ArrayList<>();
+        LocalDate d = TestSeries.START;
+        for (double c : closes) {
+            out.add(new PriceBar(d, c, c + 0.5, c - 0.5, c, 1_000_000));
+            d = TestSeries.nextWeekday(d);
+        }
+        return out;
+    }
+
+    void put(String symbol, List<PriceBar> b) {
+        bars.insert(symbol, b, "test", "iex", Instant.EPOCH);
+    }
+
+    void append(String symbol, double o, double h, double l, double c) {
+        List<PriceBar> existing = bars.load(symbol, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1));
+        LocalDate last = existing.get(existing.size() - 1).date();
+        bars.insert(symbol, List.of(new PriceBar(TestSeries.nextWeekday(last), o, h, l, c, 1_000_000)),
+                "test", "iex", Instant.EPOCH);
+    }
+
+    @Test
+    void openFillsAtLatestStoredCloseWithAtrStop() {
+        put("AAA", series(100, 100, 100, 100, 100)); // TR = 1.0 → stop = 100 - 2*1 = 98
+
+        PaperPosition p = service.open("AAA", 10);
+
+        assertThat(p.status()).isEqualTo("OPEN");
+        assertThat(p.entryPrice()).isCloseTo(100, within(1e-9));
+        assertThat(p.stopPrice()).isCloseTo(98, within(0.01));
+        assertThat(p.entryDate()).isEqualTo(TestSeries.START.plusDays(4)); // 5 weekday bars
+        assertThat(p.source()).isEqualTo("MANUAL");
+    }
+
+    @Test
+    void openWithoutBarsIsRejected() {
+        assertThatThrownBy(() -> service.open("NOPE", 10))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("NOPE");
+    }
+
+    @Test
+    void refreshClosesStoppedPositionAtTheBreachDate() {
+        put("AAA", series(100, 100));        // entry at 100, ATR 1.0 → stop 98
+        service.open("AAA", 10);
+        append("AAA", 100.5, 100.6, 98.6, 100);  // low 98.6 > stop; close 100 holds (sma = 100)
+        append("AAA", 95.5, 95.6, 94.5, 95);     // low 94.5 < stop → gap fill at open 95.5
+
+        int closed = service.refresh();
+
+        assertThat(closed).isEqualTo(1);
+        PaperPosition after = service.list().get(0);
+        assertThat(after.status()).isEqualTo("CLOSED");
+        assertThat(after.exitReason()).isEqualTo("STOP");
+        assertThat(after.exitDate()).isEqualTo(TestSeries.nextWeekday(TestSeries.nextWeekday(
+                TestSeries.nextWeekday(TestSeries.START))));
+        assertThat(after.exitPrice()).isCloseTo(95.5, within(1e-9));
+        assertThat(after.exitPrice()).isLessThanOrEqualTo(98);
+    }
+
+    @Test
+    void refreshClosesOnSma50Break() {
+        List<PriceBar> b = new ArrayList<>(series(100));
+        for (int i = 0; i < 40; i++) {
+            double c = 108;
+            b.add(new PriceBar(TestSeries.nextWeekday(b.get(b.size() - 1).date()), c, c + 0.5, c - 0.5, c, 1_000_000));
+        }
+        put("AAA", b);                          // entry at 108, stop ≈ 106.4
+        service.open("AAA", 10);
+        append("AAA", 107.5, 108, 106.6, 107);  // close 107 < SMA50 (~107.8); low 106.6 > stop
+
+        int closed = service.refresh();
+
+        assertThat(closed).isEqualTo(1);
+        PaperPosition after = service.list().get(0);
+        assertThat(after.exitReason()).isEqualTo("SMA50_EXIT");
+        assertThat(after.exitPrice()).isCloseTo(107, within(1e-9));
+    }
+
+    @Test
+    void refreshLeavesHealthyPositionOpenWithMark() {
+        put("AAA", series(100));
+        service.open("AAA", 10);                // entry 100, stop = 8% cap = 92
+        append("AAA", 100.5, 100.6, 99.6, 100);
+        append("AAA", 101.5, 101.6, 100.6, 101);
+        append("AAA", 103.5, 103.6, 102.6, 103);
+
+        assertThat(service.refresh()).isZero();
+        PaperPosition p = service.list().get(0);
+        assertThat(p.status()).isEqualTo("OPEN");
+        assertThat(p.markPrice()).isCloseTo(103, within(1e-9));
+        assertThat(p.unrealizedPnl()).isCloseTo(30, within(1e-9));
+    }
+
+    @Test
+    void manualCloseUsesLatestClose() {
+        put("AAA", series(100));
+        PaperPosition p = service.open("AAA", 10);
+        append("AAA", 104.5, 104.6, 103.6, 104);
+
+        PaperPosition closed = service.close(p.id());
+
+        assertThat(closed.status()).isEqualTo("CLOSED");
+        assertThat(closed.exitReason()).isEqualTo("MANUAL");
+        assertThat(closed.exitPrice()).isCloseTo(104, within(1e-9));
+        assertThat(closed.realizedPnl()).isCloseTo(40, within(1e-9));
+    }
+}

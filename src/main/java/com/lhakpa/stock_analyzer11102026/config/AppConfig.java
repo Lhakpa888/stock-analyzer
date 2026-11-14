@@ -13,6 +13,8 @@ import com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary;
 import com.lhakpa.stock_analyzer11102026.ingestion.IngestionRunner;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceHistoryIngestionService;
+import com.lhakpa.stock_analyzer11102026.paper.PaperPositionStore;
+import com.lhakpa.stock_analyzer11102026.paper.PaperTradingService;
 import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanRunRepository;
@@ -133,6 +135,17 @@ public class AppConfig {
     @Bean
     BacktestService backtestService(PriceBarStore store, DataProperties data, ScoringProperties scoring) {
         return new BacktestService(store, data.getBenchmarks(), scoring);
+    }
+
+    @Bean
+    PaperPositionStore paperPositionStore(JdbcTemplate jdbc) {
+        return new PaperPositionStore(jdbc);
+    }
+
+    @Bean
+    PaperTradingService paperTradingService(PaperPositionStore positions, PriceBarStore bars,
+                                            ScoringProperties scoring) {
+        return new PaperTradingService(positions, bars, scoring);
     }
 
     @Bean

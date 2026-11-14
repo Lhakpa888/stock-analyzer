@@ -99,3 +99,16 @@ Known limitations:
   the breakout rules underperformed buy-hold on this sample. Reported as measured.
 - Dashboard gained a Backtest tab (strategy select, per-symbol results, expandable trades).
 - Tests: 227 green.
+
+## Iteration 5 — Phase 4 paper trading (internal ledger, 2026-11-14)
+
+- `/api/v1/paper/*`: open positions at the latest stored close with an ATR-based stop (mirrors the
+  trade-setup evaluator), list with mark-to-market P&L, manual close at latest close, and `refresh`
+  that walks stored bars after each entry and applies the breakout exits (intra-bar stop with gap
+  handling, close below SMA50, 63-session cap) — recording the actual breach date.
+- V4 migration `paper_position` (H2/Postgres portable). Postgres-specific fix: generated keys return
+  the whole row, so the `id` column is extracted by name. `IllegalArgumentException` now maps to a
+  400 problem detail. Null `exit_price` fixed in the row mapper (wasNull read-order bug).
+- Internal ledger only — nothing routed to Alpaca or any broker. Live verified on PostgreSQL.
+- Dashboard gained a Paper tab (open/close/refresh, open vs closed tables, P&L totals).
+- Tests: 233 green.

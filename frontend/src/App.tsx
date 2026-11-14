@@ -5,8 +5,9 @@ import AnalyzeView from './views/AnalyzeView';
 import MarketView from './views/MarketView';
 import IngestionView from './views/IngestionView';
 import BacktestView from './views/BacktestView';
+import PaperView from './views/PaperView';
 
-const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Ingestion'] as const;
+const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
         {tab === 'Analyze' && <AnalyzeView />}
         {tab === 'Market' && <MarketView />}
         {tab === 'Backtest' && <BacktestView />}
+        {tab === 'Paper' && <PaperView />}
         {tab === 'Ingestion' && <IngestionView />}
       </main>
       <footer className="disclaimer">

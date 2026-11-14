@@ -228,6 +228,15 @@ export interface BacktestReport {
   notes: string[];
 }
 
+export interface PaperPosition {
+  id: number; symbol: string; shares: number;
+  entryDate: string; entryPrice: number; stopPrice: number;
+  source: string; status: string;
+  exitDate: string | null; exitPrice: number | null; exitReason: string | null;
+  markPrice: number | null; unrealizedPnl: number | null; realizedPnl: number | null;
+  createdAt: string;
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
@@ -251,6 +260,23 @@ export const api = {
     const q = symbols ? `?symbols=${encodeURIComponent(symbols)}` : '';
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
     return r.json() as Promise<{ accepted: boolean; reason?: string; symbols?: string[] }>;
+  },
+  paperPositions: () => get<PaperPosition[]>('/api/v1/paper/positions'),
+  openPaperPosition: async (symbol: string, shares: number) => {
+    const r = await fetch('/api/v1/paper/positions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol, shares }),
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `${r.status}`);
+    return r.json() as Promise<PaperPosition>;
+  },
+  closePaperPosition: async (id: number) => {
+    const r = await fetch(`/api/v1/paper/positions/${id}/close`, { method: 'POST' });
+    return r.json() as Promise<PaperPosition>;
+  },
+  refreshPaper: async () => {
+    const r = await fetch('/api/v1/paper/refresh', { method: 'POST' });
+    return r.json() as Promise<{ closed: number }>;
   },
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
   backtest: async (strategy: string, symbols: string[]) => {

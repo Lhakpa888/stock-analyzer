@@ -42,6 +42,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_CONTENT, "Insufficient data", e.getMessage());
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail illegalArgument(IllegalArgumentException e) {
+        return problem(HttpStatus.BAD_REQUEST, "Invalid request", e.getMessage());
+    }
+
     @ExceptionHandler(ProviderUnavailableException.class)
     ProblemDetail unavailable(ProviderUnavailableException e) {
         log.warn("provider unavailable: {}", e.getMessage());
