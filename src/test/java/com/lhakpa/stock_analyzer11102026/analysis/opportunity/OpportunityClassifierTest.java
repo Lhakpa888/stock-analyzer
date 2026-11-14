@@ -50,7 +50,7 @@ class OpportunityClassifierTest {
 
     TradeSetup validSetup() {
         return new TradeSetup(TradeSetup.Status.VALID, SetupPattern.BREAKOUT_CONFIRMED, 30.0, 30.0, "r", 28.0, "s",
-                2.0, 6.7, 0.0, false, List.of(), List.of());
+                2.0, 6.7, 0.0, false, List.of(), List.of(), List.of());
     }
 
     @Test
@@ -64,7 +64,7 @@ class OpportunityClassifierTest {
     @Test
     void approachingEntryWhenTriggerPending() {
         TradeSetup pending = new TradeSetup(TradeSetup.Status.PENDING_TRIGGER, SetupPattern.NEAR_PIVOT, 30.0, 31.0,
-                "r", 28.0, "s", 2.0, 6.7, -3.2, false, List.of(), List.of());
+                "r", 28.0, "s", 2.0, 6.7, -3.2, false, List.of(), List.of(), List.of());
         var a = classifier.classify(report(65, 50, 90, pending, MarketRegime.UNCERTAIN,
                 ComponentScore.Status.PASS));
         assertThat(a).isPresent();
@@ -76,7 +76,7 @@ class OpportunityClassifierTest {
         TradeSetup none = TradeSetup.rejected(SetupPattern.NONE, 30.0, List.of("no setup"));
         // rejected → INVALIDATED; use PENDING with NONE pattern instead
         TradeSetup pendingNone = new TradeSetup(TradeSetup.Status.PENDING_TRIGGER, SetupPattern.NONE, 30.0, null,
-                null, null, null, null, null, null, false, List.of(), List.of());
+                null, null, null, null, null, null, false, List.of(), List.of(), List.of());
         var a = classifier.classify(report(65, 50, 90, pendingNone, MarketRegime.FAVORABLE,
                 ComponentScore.Status.PASS));
         assertThat(a).isPresent();
@@ -86,7 +86,7 @@ class OpportunityClassifierTest {
     @Test
     void belowWatchlistFloorIsNotACandidate() {
         TradeSetup pendingNone = new TradeSetup(TradeSetup.Status.PENDING_TRIGGER, SetupPattern.NONE, 30.0, null,
-                null, null, null, null, null, null, false, List.of(), List.of());
+                null, null, null, null, null, null, false, List.of(), List.of(), List.of());
         assertThat(classifier.classify(report(40, 50, 90, pendingNone, MarketRegime.FAVORABLE,
                 ComponentScore.Status.PASS))).isEmpty();
     }
@@ -104,7 +104,7 @@ class OpportunityClassifierTest {
     @Test
     void invalidatedWhenCloseBelowStop() {
         TradeSetup s = new TradeSetup(TradeSetup.Status.VALID, SetupPattern.PULLBACK_TO_SUPPORT, 27.0, 28.0, "r",
-                28.5, "s", 0.5, 10.0, -3.6, false, List.of(), List.of());
+                28.5, "s", 0.5, 10.0, -3.6, false, List.of(), List.of(), List.of());
         var a = classifier.classify(report(80, 70, 95, s, MarketRegime.FAVORABLE, ComponentScore.Status.PASS));
         assertThat(a).isPresent();
         assertThat(a.get().state()).isEqualTo(OpportunityState.INVALIDATED);
@@ -121,7 +121,7 @@ class OpportunityClassifierTest {
     @Test
     void unfavorableRegimeBlocksReadyButAllowsWatchlist() {
         TradeSetup pendingNone = new TradeSetup(TradeSetup.Status.PENDING_TRIGGER, SetupPattern.NONE, 30.0, null,
-                null, null, null, null, null, null, false, List.of(), List.of());
+                null, null, null, null, null, null, false, List.of(), List.of(), List.of());
         var a = classifier.classify(report(80, 70, 95, pendingNone, MarketRegime.UNFAVORABLE,
                 ComponentScore.Status.PASS));
         assertThat(a).isPresent();

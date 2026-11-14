@@ -86,10 +86,20 @@ public class TradeSetupEvaluator {
         if (s.high52w() != null && s.high52w() > entry * 1.01) {
             scenarios.add(scenario("52w high", entry, s.high52w(), risk, "Retest of the 52-week high acts as resistance"));
         }
+        List<TradeSetup.HorizonOutlook> horizons = new ArrayList<>();
+        for (int[] hz : new int[][]{{5, 1}, {21, 2}, {63, 3}}) {
+            int sessions = hz[0];
+            double band = s.atr14() * Math.sqrt(sessions);
+            String label = switch (hz[1]) { case 1 -> "1 week"; case 2 -> "1 month"; default -> "3 months"; };
+            horizons.add(new TradeSetup.HorizonOutlook(label, sessions,
+                    round2(entry + band), round2(Math.max(0.01, entry - band)),
+                    String.format("ATR(14) %.2f x sqrt(%d sessions) around entry; volatility-scaled band, not a forecast",
+                            s.atr14(), sessions)));
+        }
         notes.add("Hypothetical scenario only; outcomes are not predicted or guaranteed");
 
         return new TradeSetup(status, p, round2(price), round2(entry), rationale, round2(stop), stopRationale,
-                round2(risk), round2(risk / entry * 100.0), round2(distance), extended, scenarios, notes);
+                round2(risk), round2(risk / entry * 100.0), round2(distance), extended, scenarios, horizons, notes);
     }
 
     private static TradeSetup.RewardScenario scenario(String label, double entry, double target, double risk, String why) {

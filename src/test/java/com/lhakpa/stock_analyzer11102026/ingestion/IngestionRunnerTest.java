@@ -29,6 +29,38 @@ class IngestionRunnerTest {
     }
 
     @Test
+    void defaultRunAppendsUniverseSymbolsResolvedAtRunTime() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of("msft")), List.of("SPY"), Runnable::run,
+                () -> List.of("NVDA", "MSFT", "spy", "AAPL"));
+
+        r.trigger(List.of());
+
+        assertThat(runs).containsExactly(List.of("SPY", "MSFT", "NVDA", "AAPL"));
+        assertThat(r.status().universeError()).isNull();
+    }
+
+    @Test
+    void universeFailureStillIngestsDefaultsAndRecordsError() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of("msft")), List.of("SPY"), Runnable::run,
+                () -> { throw new IllegalStateException("alpaca down"); });
+
+        r.trigger(List.of());
+
+        assertThat(runs).containsExactly(List.of("SPY", "MSFT"));
+        assertThat(r.status().universeError()).contains("alpaca down");
+    }
+
+    @Test
+    void explicitSymbolsDoNotConsultTheUniverse() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run,
+                () -> { throw new AssertionError("must not be called"); });
+
+        r.trigger(List.of("aapl"));
+
+        assertThat(runs).containsExactly(List.of("AAPL"));
+    }
+
+    @Test
     void defaultSymbolsAreBenchmarksPlusConfiguredWithoutDuplicates() {
         IngestionRunner r = new IngestionRunner(recording(), props(List.of("msft", "SPY", " nvda ")),
                 List.of("SPY", "QQQ"), Runnable::run);

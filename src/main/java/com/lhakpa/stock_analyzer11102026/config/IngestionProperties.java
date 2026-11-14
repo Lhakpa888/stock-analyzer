@@ -14,6 +14,8 @@ public class IngestionProperties {
     private int lookbackYears = 3;
     private int overlapDays = 10;
     private List<String> symbols = List.of();
+    /** Top-N Alpaca common stocks by session dollar volume, all prices (0 = off). A liquidity proxy, not an index. */
+    private int universeSize = 0;
 
     public boolean isEnabled() { return enabled; }
     public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -27,4 +29,6 @@ public class IngestionProperties {
     public void setOverlapDays(int overlapDays) { this.overlapDays = overlapDays; }
     public List<String> getSymbols() { return symbols; }
     public void setSymbols(List<String> symbols) { this.symbols = symbols; }
+    public int getUniverseSize() { return universeSize; }
+    public void setUniverseSize(int universeSize) { this.universeSize = universeSize; }
 }

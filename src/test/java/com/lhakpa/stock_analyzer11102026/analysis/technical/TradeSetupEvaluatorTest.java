@@ -62,6 +62,35 @@ class TradeSetupEvaluatorTest {
     }
 
     @Test
+    void horizonsScaleVolatilityBandBySquareRootOfSessions() {
+        PriceSeries base = TestSeries.flat("BRK", 260, 1_000_000);
+        PriceSeries full = TestSeries.append(base, 100.6, 104.5, 100.5, 104, 3_000_000);
+        TechnicalSnapshot snap = analyzer.analyze(full);
+        TradeSetup t = evaluator.evaluate(snap);
+
+        assertThat(t.horizons()).hasSize(3)
+                .extracting(TradeSetup.HorizonOutlook::sessions)
+                .containsExactly(5, 21, 63);
+
+        double atr = snap.atr14();
+        TradeSetup.HorizonOutlook week = t.horizons().get(0);
+        double band = atr * Math.sqrt(5);
+        assertThat(week.upperBand()).isCloseTo(t.entry() + band, within(0.011));
+        assertThat(week.lowerBand()).isCloseTo(t.entry() - band, within(0.011));
+        assertThat(week.basis()).contains("ATR").contains("sqrt");
+        // Bands widen with horizon
+        assertThat(t.horizons().get(2).upperBand()).isGreaterThan(week.upperBand());
+    }
+
+    @Test
+    void rejectedSetupHasNoHorizons() {
+        TradeSetup t = breakoutTo(104, 1_000_000);
+
+        assertThat(t.status()).isEqualTo(TradeSetup.Status.REJECTED);
+        assertThat(t.horizons()).isEmpty();
+    }
+
+    @Test
     void downtrendIsRejected() {
         TradeSetup t = evaluator.evaluate(analyzer.analyze(TestSeries.trend("DN", 300, 100, -0.2, 1_000_000)));
 

@@ -104,6 +104,15 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void marketBreadthEndpointExplainsEmptyStore() throws Exception {
+        mvc.perform(get("/api/v1/market/breadth"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.measured").value(0))
+                .andExpect(jsonPath("$.universeLabel", notNullValue()))
+                .andExpect(jsonPath("$.notes[0]", notNullValue()));
+    }
+
+    @Test
     void manualScanTriggerIsAccepted() throws Exception {
         int before = scanService.recentRuns().size();
         mvc.perform(post("/api/v1/scans"))

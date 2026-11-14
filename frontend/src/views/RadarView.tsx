@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import { api, type Radar, type Candidate } from '../api';
+
+function fmt(n: number | null, d = 2) {
+  return n == null ? '—' : n.toFixed(d);
+}
+
+export default function RadarView() {
+  const [radar, setRadar] = useState<Radar | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<Candidate | null>(null);
+
+  const load = () => api.radar().then(setRadar).catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const trigger = async () => {
+    setBusy(true);
+    try {
+      await api.triggerScan();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <p className="error">Failed to load radar: {error}</p>;
+  if (!radar) return <p className="spinner">Loading radar…</p>;
+
+  const run = radar.run;
+  return (
+    <>
+      <div className="grid grid-3">
+        <div className="panel stat">
+          <div className="value">{radar.regime?.regime ?? '—'}</div>
+          <div className="label">Market regime{radar.regime?.asOf ? ` · ${radar.regime.asOf}` : ''}</div>
+        </div>
+        <div className="panel stat">
+          <div className="value">{radar.candidates.length}</div>
+          <div className="label">
+            Candidates{run ? ` · run #${run.id} ${run.status}` : ''}
+            {run?.startedAt ? ` · ${run.startedAt.slice(0, 10)}` : ''}
+          </div>
+        </div>
+        <div className="panel stat">
+          <div className="value">{run ? `${run.analyzedCount}/${run.universeSize}` : '—'}</div>
+          <div className="label">
+            Universe analyzed
+            <button className="ghost" style={{ marginLeft: 12 }} onClick={trigger} disabled={busy}>
+              {busy ? 'Starting…' : 'Run scan'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel">
+        <h2>Candidates</h2>
+        {radar.candidates.length === 0 && (
+          <p className="muted small">
+            No candidates in the latest run.
+            {run?.errorMessage ? ` Error: ${run.errorMessage}` : ''}
+          </p>
+        )}
+        {radar.candidates.length > 0 && (
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Ticker</th><th>Company</th><th>State</th>
+                <th className="num">CAN SLIM</th><th className="num">Tech</th><th className="num">Inst</th>
+                <th className="num">Price</th><th className="num">Entry</th><th className="num">Stop</th>
+                <th className="num">R:R</th>
+              </tr>
+            </thead>
+            <tbody>
+              {radar.candidates.map((c) => (
+                <tr key={c.ticker} className="clickable" onClick={() => setSelected(c)}>
+                  <td className="num">{c.rank}</td>
+                  <td><strong>{c.ticker}</strong></td>
+                  <td className="muted">{c.companyName}</td>
+                  <td><span className={`badge ${c.state}`}>{c.state.replace(/_/g, ' ')}</span></td>
+                  <td className="num">{c.canSlimScore.toFixed(0)}</td>
+                  <td className="num">{c.technicalScore.toFixed(0)}</td>
+                  <td className="num">{c.institutionalScore.toFixed(0)}</td>
+                  <td className="num">{fmt(c.lastPrice)}</td>
+                  <td className="num">{fmt(c.entryLevel)}</td>
+                  <td className="num">{fmt(c.invalidationLevel)}</td>
+                  <td className="num">{fmt(c.bestRiskReward, 1)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {selected && (
+        <div className="panel">
+          <h2>
+            {selected.ticker} — {selected.companyName}
+            <button className="ghost" style={{ float: 'right' }} onClick={() => setSelected(null)}>Close</button>
+          </h2>
+          <ul className="evidence">
+            {selected.reasons.map((r, i) => <li key={i}>• {r}</li>)}
+          </ul>
+          <p className="small muted">
+            Scored on {selected.asOfDate} · completeness {selected.completenessPct.toFixed(0)}%
+            {selected.setupPattern ? ` · setup ${selected.setupPattern.replace(/_/g, ' ')}` : ''}
+          </p>
+        </div>
+      )}
+    </>
+  );
+}

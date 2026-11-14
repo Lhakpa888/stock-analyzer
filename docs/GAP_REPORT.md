@@ -72,3 +72,18 @@ Known limitations:
 - No market-holiday calendar yet; holiday runs fall back to stale-bar warnings.
 - Market-cap and sector filters need a reference-data provider (not yet available).
 - Manual scan trigger has no authentication and no single-flight guard (Phase 6).
+
+## Iteration 3 — breadth, liquid-500 proxy, React dashboard, research horizons (2026-11-14)
+
+- `GET /api/v1/market/breadth` computes point-in-time breadth from stored bars: advance/decline,
+  % above SMA50/SMA200 with per-metric denominators, 52-week highs/lows (252 sessions). Benchmarks excluded.
+- Ingestion supports `app.ingestion.universe-size` (env `INGESTION_UNIVERSE_SIZE`): top-N Alpaca common stocks
+  by session dollar volume, all prices. This is a **liquid-stock proxy, NOT S&P 500 membership** — Alpaca has
+  no constituent endpoint. Live run: 501/502 symbols, 363,084 bars, 3y each. Only failure: BRK.A (Alpaca bars
+  endpoint uses different symbol notation).
+- Live breadth 2026-11-13: 499 measured, 58.6% > SMA50, 57.7% > SMA200, 11 new highs / 3 new lows.
+- Trade setup now includes research horizons: deterministic ATR(14) x sqrt(N) expected-move bands at
+  5/21/63 sessions around the entry level. Labeled "volatility-scaled band, not a forecast". No probability claims.
+- React+TS dashboard in `frontend/` (Vite): Radar, Analyze, Market, Ingestion tabs over `/api/v1`.
+  Dev server proxies to :8080. Run: `cd frontend && npm run dev`.
+- Tests: 215 green.

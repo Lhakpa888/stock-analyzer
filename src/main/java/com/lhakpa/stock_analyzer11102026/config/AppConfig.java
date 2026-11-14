@@ -5,6 +5,8 @@ import com.lhakpa.stock_analyzer11102026.application.AnalysisService;
 import com.lhakpa.stock_analyzer11102026.application.ProviderGateway;
 import com.lhakpa.stock_analyzer11102026.application.ScanScheduler;
 import com.lhakpa.stock_analyzer11102026.application.ScanService;
+import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthCalculator;
+import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthService;
 import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
 import com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary;
 import com.lhakpa.stock_analyzer11102026.ingestion.IngestionRunner;
@@ -88,6 +90,11 @@ public class AppConfig {
         if (data.getMode() == DataProperties.Mode.DEMO) {
             return new DemoUniverseProvider();
         }
+        return alpacaUniverse(data, new AlpacaUniverseProvider.Selection(scan.effectiveMinPrice(),
+                scan.effectiveMaxPrice(), scan.getUniverseMax(), 200));
+    }
+
+    static AlpacaUniverseProvider alpacaUniverse(DataProperties data, AlpacaUniverseProvider.Selection selection) {
         DataProperties.Http http = data.getHttp();
         SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
         rf.setConnectTimeout(Duration.ofMillis(http.getConnectTimeoutMillis()));
@@ -95,9 +102,7 @@ public class AppConfig {
         RestClient client = RestClient.builder().requestFactory(rf).build();
         return new AlpacaUniverseProvider(client,
                 data.getAlpaca().getTradingBaseUrl(), data.getAlpaca().getBaseUrl(), data.getAlpaca().getFeed(),
-                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(),
-                new AlpacaUniverseProvider.Selection(scan.effectiveMinPrice(), scan.effectiveMaxPrice(),
-                        scan.getUniverseMax(), 200),
+                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(), selection,
                 ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
                         Duration.ofMillis(http.getAlpacaMinIntervalMillis())));
     }
@@ -120,19 +125,29 @@ public class AppConfig {
     }
 
     @Bean
+    MarketBreadthService marketBreadthService(PriceBarStore store, DataProperties data) {
+        return new MarketBreadthService(store, data.getBenchmarks(), new MarketBreadthCalculator());
+    }
+
+    @Bean
     IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
                                     PriceBarStore store, PlatformTransactionManager txManager, Clock clock) {
         IngestionRunner.Ingestor ingestor = null;
+        IngestionRunner.UniverseSource universe = null;
         if (data.getMode() == DataProperties.Mode.LIVE) {
             ingestor = new PriceHistoryIngestionService(gateway.marketProvider(), store,
                     new TransactionTemplate(txManager), clock, ingestion.getLookbackYears(),
                     ingestion.getOverlapDays(), data.getAlpaca().getFeed())::ingestAll;
+            if (ingestion.getUniverseSize() > 0) {
+                universe = alpacaUniverse(data, new AlpacaUniverseProvider.Selection(null, null,
+                        ingestion.getUniverseSize(), 200))::tickers;
+            }
         }
         return new IngestionRunner(ingestor, ingestion, data.getBenchmarks(), Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "price-ingestion");
             t.setDaemon(true);
             return t;
-        }));
+        }), universe);
     }
 
     /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */

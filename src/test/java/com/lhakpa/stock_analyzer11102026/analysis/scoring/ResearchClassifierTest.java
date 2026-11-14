@@ -24,7 +24,7 @@ class ResearchClassifierTest {
 
     static TradeSetup setup(TradeSetup.Status status, boolean extended) {
         return new TradeSetup(status, SetupPattern.BREAKOUT_CONFIRMED, 100.0, 100.0, "", 92.0, "", 8.0, 8.0, 0.0,
-                extended, List.of(), List.of());
+                extended, List.of(), List.of(), List.of());
     }
 
     ClassificationResult classify(double canSlim, double tech, MarketRegime regime, List<ComponentScore> comps,

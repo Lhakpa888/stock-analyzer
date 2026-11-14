@@ -1,0 +1,230 @@
+/** Typed client for the /api/v1 endpoints. Fields match the backend records; nullable where the backend emits null. */
+
+export interface ScanRun {
+  id: number | null;
+  status: string;
+  triggerSource: string;
+  dataMode: string | null;
+  universeSize: number;
+  analyzedCount: number;
+  candidateCount: number;
+  skippedCount: number;
+  errorMessage: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface Candidate {
+  id: number;
+  ticker: string;
+  companyName: string;
+  state: string;
+  rank: number;
+  canSlimScore: number;
+  technicalScore: number;
+  institutionalScore: number;
+  completenessPct: number;
+  regime: string;
+  lastPrice: number | null;
+  asOfDate: string | null;
+  entryLevel: number | null;
+  invalidationLevel: number | null;
+  bestRiskReward: number | null;
+  setupPattern: string | null;
+  reasons: string[];
+  createdAt: string;
+}
+
+export interface MarketRegime {
+  regime: string;
+  asOf: string | null;
+  indexes: IndexHealth[];
+  evidence: string[];
+  missing: string[];
+}
+
+export interface IndexHealth {
+  symbol: string;
+  close: number | null;
+  sma50: number | null;
+  sma200: number | null;
+  distributionDays25: number | null;
+  realizedVol20Pct: number | null;
+  healthPoints: number;
+  sufficientData: boolean;
+}
+
+export interface Radar {
+  run: ScanRun | null;
+  regime: MarketRegime | null;
+  candidates: Candidate[];
+}
+
+export interface ComponentScore {
+  key: string;
+  name: string;
+  points: number;
+  maxPoints: number;
+  status: string;
+  evidence: string[];
+  unavailable: string[];
+}
+
+export interface CanSlimResult {
+  total: number;
+  components: ComponentScore[];
+  completenessPct: number;
+}
+
+export interface HealthComponent {
+  key: string;
+  name: string;
+  points: number;
+  maxPoints: number;
+  status: string;
+  evidence: string[];
+}
+
+export interface HealthMetric {
+  key: string;
+  value: number;
+  unit: string;
+  periodEnd: string | null;
+  filed: string | null;
+}
+
+export interface FinancialHealth {
+  score: number | null;
+  rating: string;
+  completenessPct: number;
+  balanceSheetType: string;
+  components: HealthComponent[];
+  metrics: HealthMetric[];
+  valuation: {
+    marketCap: number | null;
+    priceToEarnings: number | null;
+    priceToSales: number | null;
+    priceToBook: number | null;
+    unavailable: string[];
+  };
+  notes: string[];
+  methodologyVersion: string;
+}
+
+export interface TradeSetup {
+  status: string;
+  pattern: string | null;
+  pivotPrice: number | null;
+  entryPrice: number | null;
+  entryBasis: string | null;
+  invalidationPrice: number | null;
+  invalidationBasis: string | null;
+  riskPerShare: number | null;
+  scenarios: { label: string; targetPrice: number; riskReward: number }[];
+  horizons: { label: string; sessions: number; upperBand: number; lowerBand: number; basis: string }[];
+  reasons: string[];
+  warnings: string[];
+}
+
+export interface AnalysisReport {
+  ticker: string;
+  companyName: string;
+  timeframe: string;
+  asOf: string;
+  dataMode: string;
+  synthetic: boolean;
+  classification: { classification: string; reasons: string[] };
+  canSlim: CanSlimResult;
+  technicalScore: ComponentScore;
+  institutionalConviction: ComponentScore;
+  financialHealth: FinancialHealth | null;
+  dataCompletenessPct: number;
+  tradeSetup: TradeSetup;
+  marketRegime: MarketRegime;
+  strengths: string[];
+  weaknesses: string[];
+  unavailableMetrics: string[];
+  dataWarnings: string[];
+  explanation: {
+    headline: string;
+    supportingReasons: string[];
+    risks: string[];
+    whatInvalidates: string[];
+    disclaimers: string[];
+  };
+  disclaimer: string;
+}
+
+export interface MarketBreadth {
+  asOf: string | null;
+  universeLabel: string;
+  universeSize: number;
+  measured: number;
+  excludedNoBarOnDate: string[];
+  advancers: number;
+  decliners: number;
+  unchanged: number;
+  advanceDeclineRatio: number | null;
+  sma50Eligible: number;
+  pctAboveSma50: number | null;
+  sma200Eligible: number;
+  pctAboveSma200: number | null;
+  highLowEligible: number;
+  newHighs52w: number;
+  newLows52w: number;
+  notes: string[];
+}
+
+export interface IngestionStatus {
+  run: {
+    available: boolean;
+    running: boolean;
+    lastStartedAt: string | null;
+    lastFinishedAt: string | null;
+    lastSummary: {
+      requested: number;
+      succeeded: number;
+      failed: number;
+      barsInserted: number;
+      reloaded: number;
+      results: { symbol: string; outcome: string; inserted: number; rejected: number; error: string | null }[];
+    } | null;
+    lastError: string | null;
+    universeError: string | null;
+  };
+  checkpoints: {
+    symbol: string;
+    lastBarDate: string | null;
+    barCount: number;
+    lastOutcome: string;
+    lastSuccessAt: string | null;
+    lastAttemptAt: string | null;
+    lastError: string | null;
+  }[];
+}
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  return r.json() as Promise<T>;
+}
+
+export const api = {
+  radar: () => get<Radar>('/api/v1/radar'),
+  scans: () => get<ScanRun[]>('/api/v1/scans'),
+  triggerScan: async () => {
+    const r = await fetch('/api/v1/scans', { method: 'POST' });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json() as Promise<ScanRun>;
+  },
+  analysis: (ticker: string) =>
+    get<AnalysisReport>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/analysis`),
+  regime: () => get<MarketRegime>('/api/v1/market/regime'),
+  breadth: () => get<MarketBreadth>('/api/v1/market/breadth'),
+  ingestionStatus: () => get<IngestionStatus>('/api/v1/ingestion/status'),
+  triggerIngestion: async (symbols?: string) => {
+    const q = symbols ? `?symbols=${encodeURIComponent(symbols)}` : '';
+    const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
+    return r.json() as Promise<{ accepted: boolean; reason?: string; symbols?: string[] }>;
+  },
+};

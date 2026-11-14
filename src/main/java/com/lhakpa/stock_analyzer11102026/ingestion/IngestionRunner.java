@@ -25,8 +25,14 @@ public class IngestionRunner {
         RunSummary ingestAll(List<String> symbols);
     }
 
+    /** Extra symbols for default runs (e.g. Alpaca liquid-stock universe); resolved when a run starts. */
+    @FunctionalInterface
+    public interface UniverseSource {
+        List<String> symbols();
+    }
+
     public record Status(boolean available, boolean running, Instant lastStartedAt, Instant lastFinishedAt,
-                         RunSummary lastSummary, String lastError) { }
+                         RunSummary lastSummary, String lastError, String universeError) { }
 
     private static final Logger log = LoggerFactory.getLogger(IngestionRunner.class);
 
@@ -34,17 +40,25 @@ public class IngestionRunner {
     private final IngestionProperties props;
     private final List<String> benchmarks;
     private final Executor executor;
+    private final UniverseSource universe;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile Instant lastStartedAt;
     private volatile Instant lastFinishedAt;
     private volatile RunSummary lastSummary;
     private volatile String lastError;
+    private volatile String universeError;
 
     public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor) {
+        this(ingestor, props, benchmarks, executor, null);
+    }
+
+    public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
+                           UniverseSource universe) {
         this.ingestor = ingestor;
         this.props = props;
         this.benchmarks = benchmarks;
         this.executor = executor;
+        this.universe = universe;
     }
 
     public boolean available() {
@@ -67,16 +81,32 @@ public class IngestionRunner {
         if (!running.compareAndSet(false, true)) {
             return false;
         }
-        List<String> target = symbols == null || symbols.isEmpty() ? defaultSymbols()
+        boolean useDefaults = symbols == null || symbols.isEmpty();
+        List<String> explicit = useDefaults ? List.of()
                 : symbols.stream().map(IngestionRunner::normalize).filter(s -> !s.isEmpty()).distinct().toList();
         lastStartedAt = Instant.now();
         try {
-            executor.execute(() -> run(target));
+            executor.execute(() -> run(useDefaults ? resolveDefaults() : explicit));
         } catch (RuntimeException e) {
             running.set(false);
             throw e;
         }
         return true;
+    }
+
+    private List<String> resolveDefaults() {
+        LinkedHashSet<String> out = new LinkedHashSet<>(defaultSymbols());
+        universeError = null;
+        if (universe != null) {
+            try {
+                universe.symbols().forEach(s -> out.add(normalize(s)));
+            } catch (RuntimeException e) {
+                universeError = e.getClass().getSimpleName() + ": " + e.getMessage();
+                log.warn("ingestion universe unavailable, continuing with defaults: {}", universeError);
+            }
+        }
+        out.remove("");
+        return new ArrayList<>(out);
     }
 
     private void run(List<String> symbols) {
@@ -103,7 +133,8 @@ public class IngestionRunner {
     }
 
     public Status status() {
-        return new Status(available(), running.get(), lastStartedAt, lastFinishedAt, lastSummary, lastError);
+        return new Status(available(), running.get(), lastStartedAt, lastFinishedAt, lastSummary, lastError,
+                universeError);
     }
 
     private static String normalize(String s) {

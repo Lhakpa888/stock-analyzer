@@ -2,12 +2,16 @@ package com.lhakpa.stock_analyzer11102026.ingestion;
 
 import com.lhakpa.stock_analyzer11102026.domain.PriceBar;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** JDBC access to stored daily bars and per-symbol ingestion checkpoints. Portable across H2 and PostgreSQL. */
@@ -32,6 +36,23 @@ public class PriceBarStore {
                 (rs, i) -> new PriceBar(rs.getDate(1).toLocalDate(), rs.getDouble(2), rs.getDouble(3),
                         rs.getDouble(4), rs.getDouble(5), rs.getLong(6)),
                 symbol, Date.valueOf(lo), Date.valueOf(hi));
+    }
+
+    /** All stored series with bars in [from, to], keyed by symbol, each oldest first. */
+    public Map<String, List<PriceBar>> loadAll(LocalDate from, LocalDate to) {
+        Map<String, List<PriceBar>> out = new LinkedHashMap<>();
+        jdbc.query("SELECT symbol, trade_date, open_price, high_price, low_price, close_price, volume FROM price_bar "
+                        + "WHERE trade_date BETWEEN ? AND ? ORDER BY symbol, trade_date",
+                (RowCallbackHandler) rs -> out.computeIfAbsent(rs.getString(1), k -> new ArrayList<>())
+                        .add(new PriceBar(rs.getDate(2).toLocalDate(), rs.getDouble(3), rs.getDouble(4),
+                                rs.getDouble(5), rs.getDouble(6), rs.getLong(7))),
+                Date.valueOf(from), Date.valueOf(to));
+        return out;
+    }
+
+    public Optional<LocalDate> latestTradeDate() {
+        Date d = jdbc.queryForObject("SELECT MAX(trade_date) FROM price_bar", Date.class);
+        return Optional.ofNullable(d).map(Date::toLocalDate);
     }
 
     public int count(String symbol) {
