@@ -137,7 +137,7 @@ public class ScanService {
         if (price == null) {
             return "no last price";
         }
-        if (price < scan.getMinPrice() || price > scan.getMaxPrice()) {
+        if (!scan.priceInRange(price)) {
             return "price outside configured range";
         }
         Double adv = r.technical().avgDollarVolume50();

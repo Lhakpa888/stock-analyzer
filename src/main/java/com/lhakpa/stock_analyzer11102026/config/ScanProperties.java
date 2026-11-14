@@ -15,8 +15,9 @@ public class ScanProperties {
     private int topN = 10;
 
     // Eligibility filters applied before opportunity classification.
-    private double minPrice = 20.0;
-    private double maxPrice = 50.0;
+    private boolean priceFilterEnabled = true; // false → scan all prices
+    private Double minPrice = 20.0;  // null → no lower bound
+    private Double maxPrice = 50.0;  // null → no upper bound
     private double minAvgDollarVolume50 = 5_000_000.0;
     private Double minCanSlim;      // null → scoring watchlist threshold
     private double minTechnical = 0.0;
@@ -32,10 +33,22 @@ public class ScanProperties {
     public void setUniverseMax(int universeMax) { this.universeMax = universeMax; }
     public int getTopN() { return topN; }
     public void setTopN(int topN) { this.topN = topN; }
-    public double getMinPrice() { return minPrice; }
-    public void setMinPrice(double minPrice) { this.minPrice = minPrice; }
-    public double getMaxPrice() { return maxPrice; }
-    public void setMaxPrice(double maxPrice) { this.maxPrice = maxPrice; }
+    public Double getMinPrice() { return minPrice; }
+    public void setMinPrice(Double minPrice) { this.minPrice = minPrice; }
+    public Double getMaxPrice() { return maxPrice; }
+    public void setMaxPrice(Double maxPrice) { this.maxPrice = maxPrice; }
+
+    public boolean isPriceFilterEnabled() { return priceFilterEnabled; }
+    public void setPriceFilterEnabled(boolean v) { this.priceFilterEnabled = v; }
+
+    public Double effectiveMinPrice() { return priceFilterEnabled ? minPrice : null; }
+    public Double effectiveMaxPrice() { return priceFilterEnabled ? maxPrice : null; }
+
+    public boolean priceInRange(double price) {
+        Double lo = effectiveMinPrice(), hi = effectiveMaxPrice();
+        return (lo == null || price >= lo) && (hi == null || price <= hi);
+    }
+
     public double getMinAvgDollarVolume50() { return minAvgDollarVolume50; }
     public void setMinAvgDollarVolume50(double v) { this.minAvgDollarVolume50 = v; }
     public Double getMinCanSlim() { return minCanSlim; }

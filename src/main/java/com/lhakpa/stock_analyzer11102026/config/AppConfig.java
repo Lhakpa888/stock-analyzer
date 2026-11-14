@@ -96,7 +96,7 @@ public class AppConfig {
         return new AlpacaUniverseProvider(client,
                 data.getAlpaca().getTradingBaseUrl(), data.getAlpaca().getBaseUrl(), data.getAlpaca().getFeed(),
                 data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(),
-                new AlpacaUniverseProvider.Selection(scan.getMinPrice(), scan.getMaxPrice(),
+                new AlpacaUniverseProvider.Selection(scan.effectiveMinPrice(), scan.effectiveMaxPrice(),
                         scan.getUniverseMax(), 200),
                 ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
                         Duration.ofMillis(http.getAlpacaMinIntervalMillis())));

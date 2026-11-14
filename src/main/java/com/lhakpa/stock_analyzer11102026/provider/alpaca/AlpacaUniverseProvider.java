@@ -21,8 +21,18 @@ import java.util.regex.Pattern;
  */
 public class AlpacaUniverseProvider implements UniverseProvider {
 
-    /** Price band, universe cap and snapshot batch size, driven by scan configuration. */
-    public record Selection(double minPrice, double maxPrice, int max, int batchSize) { }
+    /** Price band (null bound = unbounded), universe cap and snapshot batch size, from scan configuration. */
+    public record Selection(Double minPrice, Double maxPrice, int max, int batchSize) {
+        boolean inRange(double price) {
+            return (minPrice == null || price >= minPrice) && (maxPrice == null || price <= maxPrice);
+        }
+
+        String describe() {
+            return String.format(java.util.Locale.ROOT, "%s-%s",
+                    minPrice == null ? "any" : String.format(java.util.Locale.ROOT, "%.2f", minPrice),
+                    maxPrice == null ? "any" : String.format(java.util.Locale.ROOT, "%.2f", maxPrice));
+        }
+    }
 
     private static final String NAME = "Alpaca assets + snapshots";
     private static final Pattern COMMON_TICKER = Pattern.compile("^[A-Z]{1,5}([.-][A-Z]{1,2})?$");
@@ -69,16 +79,15 @@ public class AlpacaUniverseProvider implements UniverseProvider {
             for (String symbol : snaps.propertyNames()) {
                 JsonNode snap = snaps.get(symbol);
                 Double price = price(snap);
-                if (price == null || price < selection.minPrice() || price > selection.maxPrice()) {
+                if (price == null || !selection.inRange(price)) {
                     continue;
                 }
                 ranked.add(new Ranked(symbol, liquidity(price, snap)));
             }
         }
         if (ranked.isEmpty()) {
-            throw new ProviderUnavailableException(String.format(
-                    "No Alpaca symbols inside configured price range %.2f-%.2f after snapshot filtering",
-                    selection.minPrice(), selection.maxPrice()));
+            throw new ProviderUnavailableException("No Alpaca symbols inside configured price range "
+                    + selection.describe() + " after snapshot filtering");
         }
         return ranked.stream()
                 .sorted(Comparator.comparingDouble(Ranked::dollarVolume).reversed()

@@ -32,6 +32,28 @@ opportunity classification → ranked persistence → scheduled + manual trigger
 Deferred to later phases: alerts (P3), horizon analyzer (P4), backtesting (P5), React dashboard,
 market-holiday calendar (P6 — cron + weekend guard for now), live 13F ingestion (P6).
 
+## Iteration 2026-11-13 — 202 tests green (git: f398f71 → HEAD)
+
+| Item | Status | Verification |
+|---|---|---|
+| Scan universe: Alpaca snapshots, liquidity-ranked, junk/OTC filtered | IMPLEMENTED_AND_VERIFIED | 10 unit tests; live scan analyzed 250/250 (prev. alphabetical run 231/250) |
+| Optional price band (`SCAN_PRICE_FILTER_ENABLED`, `SCAN_MIN_PRICE`, `SCAN_MAX_PRICE`) | IMPLEMENTED_AND_VERIFIED | binding + scan + universe tests |
+| PostgreSQL (Postgres.app 16, db `stockradar`) | IMPLEMENTED_AND_VERIFIED | Flyway V1–V3 applied; Hibernate validate OK; analysis runs persisted |
+| Daily price history (`price_bar`, `ingestion_checkpoint`) | IMPLEMENTED_AND_VERIFIED | 8 unit tests; live: 5 symbols × 754 bars, rerun inserted 0 (idempotent), bad symbol isolated |
+| Financial Health score (`health-2026.11-v1`) | IMPLEMENTED_AND_VERIFIED | 11 unit tests + parser tests; live MSFT 85, NVDA 100, BSY 73.3, JPM INSUFFICIENT_DATA (bank-style) |
+
+Design notes:
+- Stored bars use `adjustment=all`; each incremental run re-fetches a 10-day overlap and fully reloads a symbol
+  atomically if any stored close changed (split/dividend), so a series never mixes adjustment bases.
+- Health metrics older than 15 months vs. the company's latest reported period are ignored and noted
+  (caught a live bug: NVDA FCF was computed from a 2012 capex tag before this guard + per-period tag fallback).
+- Live scan on 2026-11-13 returned 0 candidates: regime UNFAVORABLE (M=0/20) and no 13F provider (I=0/10)
+  cap the attainable CAN SLIM score at 70 vs. a 55 floor; best observed 52. Scoring unchanged — needs a decision.
+
+Known gaps (not started): S&P 500 constituent source (licensing decision), market breadth from stored bars,
+research horizons, strategies + backtesting, paper trading, React dashboard, SIC-based sector classification,
+Testcontainers (Docker not installed), Java 21 (JDK 17 installed).
+
 ## Phase 2 status — backend done, 164 tests green
 
 - **Opportunity engine**: `OpportunityClassifier` (rules documented in its Javadoc, first match wins:

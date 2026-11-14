@@ -36,7 +36,7 @@ class AlpacaUniverseProviderTest {
 
     AlpacaUniverseProvider provider(int max, int batchSize, String key) {
         return new AlpacaUniverseProvider(builder.build(), TRADING, DATA, "iex", key, "s",
-                new AlpacaUniverseProvider.Selection(20, 50, max, batchSize),
+                new AlpacaUniverseProvider.Selection(20.0, 50.0, max, batchSize),
                 new ResilientExecutor("Alpaca", 1, Duration.ZERO, Duration.ZERO, ms -> { }, System::nanoTime));
     }
 
@@ -167,6 +167,23 @@ class AlpacaUniverseProviderTest {
         assertThatThrownBy(() -> provider(10, 500, "k").tickers())
                 .isInstanceOf(ProviderUnavailableException.class)
                 .hasMessageContaining("20.00").hasMessageContaining("50.00");
+        server.verify();
+    }
+
+    @Test
+    void nullPriceBoundsRankAllPricesByDollarVolume() {
+        expectAssets(
+                asset("LOW", "Low Price Inc", "NYSE", true, "active"),
+                asset("HIGH", "High Price Inc", "NYSE", true, "active"),
+                asset("MID", "Mid Price Inc", "NYSE", true, "active"));
+        server.expect(requestTo(startsWith(DATA + "/v2/stocks/snapshots?")))
+                .andRespond(withSuccess("{" + snap("LOW", 5, 1_000_000) + "," + snap("HIGH", 400, 1_000_000) + ","
+                        + snap("MID", 25, 1_000_000) + "}", MediaType.APPLICATION_JSON));
+        AlpacaUniverseProvider unbounded = new AlpacaUniverseProvider(builder.build(), TRADING, DATA, "iex", "k", "s",
+                new AlpacaUniverseProvider.Selection(null, null, 10, 500),
+                new ResilientExecutor("Alpaca", 1, Duration.ZERO, Duration.ZERO, ms -> { }, System::nanoTime));
+
+        assertThat(unbounded.tickers()).containsExactly("HIGH", "MID", "LOW");
         server.verify();
     }
 

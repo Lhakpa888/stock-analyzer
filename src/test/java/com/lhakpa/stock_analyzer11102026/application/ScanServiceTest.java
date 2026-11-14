@@ -86,8 +86,8 @@ class ScanServiceTest {
 
     ScanProperties defaultScan() {
         ScanProperties p = new ScanProperties();
-        p.setMinPrice(0);
-        p.setMaxPrice(1000);
+        p.setMinPrice(0.0);
+        p.setMaxPrice(1000.0);
         p.setMinAvgDollarVolume50(0);
         return p;
     }
@@ -134,14 +134,32 @@ class ScanServiceTest {
     @Test
     void priceFilterExcludesOutOfRangeTickers() {
         ScanProperties p = defaultScan();
-        p.setMinPrice(20);
-        p.setMaxPrice(30);
+        p.setMinPrice(20.0);
+        p.setMaxPrice(30.0);
         UniverseProvider universe = universe(List.of("AAPL", "MSFT", "GOOG", "NVDA", "INTC"));
         ScanRunEntity run = service(universe, p).scan("MANUAL");
         ArgumentCaptor<List<ScanCandidateEntity>> captor = ArgumentCaptor.forClass(List.class);
         org.mockito.Mockito.verify(candidates).saveAll(captor.capture());
         assertThat(captor.getValue()).allMatch(c -> c.getLastPrice() >= 20 && c.getLastPrice() <= 30);
         assertThat(run.getCandidateCount()).isEqualTo(captor.getValue().size());
+    }
+
+    @Test
+    void unsetPriceBoundsMeanNoPriceFilter() {
+        ScanProperties narrow = defaultScan();
+        narrow.setMinPrice(20.0);
+        narrow.setMaxPrice(30.0);
+        ScanProperties unbounded = defaultScan();
+        unbounded.setMinPrice(null);
+        unbounded.setMaxPrice(null);
+        narrow.setMinCanSlim(0.0);
+        unbounded.setMinCanSlim(0.0);
+        UniverseProvider universe = universe(List.of("AAPL", "MSFT", "GOOG", "NVDA", "INTC"));
+
+        int narrowCount = service(universe, narrow).scan("MANUAL").getCandidateCount();
+        int unboundedCount = service(universe, unbounded).scan("MANUAL").getCandidateCount();
+
+        assertThat(unboundedCount).isGreaterThan(narrowCount);
     }
 
     @Test
