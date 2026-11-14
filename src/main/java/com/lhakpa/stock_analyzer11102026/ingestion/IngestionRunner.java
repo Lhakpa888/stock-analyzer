@@ -1,0 +1,112 @@
+package com.lhakpa.stock_analyzer11102026.ingestion;
+
+import com.lhakpa.stock_analyzer11102026.config.IngestionProperties;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceHistoryIngestionService.RunSummary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Runs ingestion asynchronously with a single-flight guard (one run at a time), on demand or on the
+ * configured post-close schedule. Unavailable in DEMO mode so synthetic bars never enter the store.
+ */
+public class IngestionRunner {
+
+    @FunctionalInterface
+    public interface Ingestor {
+        RunSummary ingestAll(List<String> symbols);
+    }
+
+    public record Status(boolean available, boolean running, Instant lastStartedAt, Instant lastFinishedAt,
+                         RunSummary lastSummary, String lastError) { }
+
+    private static final Logger log = LoggerFactory.getLogger(IngestionRunner.class);
+
+    private final Ingestor ingestor;
+    private final IngestionProperties props;
+    private final List<String> benchmarks;
+    private final Executor executor;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private volatile Instant lastStartedAt;
+    private volatile Instant lastFinishedAt;
+    private volatile RunSummary lastSummary;
+    private volatile String lastError;
+
+    public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor) {
+        this.ingestor = ingestor;
+        this.props = props;
+        this.benchmarks = benchmarks;
+        this.executor = executor;
+    }
+
+    public boolean available() {
+        return ingestor != null;
+    }
+
+    public List<String> defaultSymbols() {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        benchmarks.forEach(s -> out.add(normalize(s)));
+        props.getSymbols().forEach(s -> out.add(normalize(s)));
+        out.remove("");
+        return new ArrayList<>(out);
+    }
+
+    /** @return false if a run is already in progress */
+    public boolean trigger(List<String> symbols) {
+        if (!available()) {
+            throw new IllegalStateException("Price ingestion requires LIVE data mode");
+        }
+        if (!running.compareAndSet(false, true)) {
+            return false;
+        }
+        List<String> target = symbols == null || symbols.isEmpty() ? defaultSymbols()
+                : symbols.stream().map(IngestionRunner::normalize).filter(s -> !s.isEmpty()).distinct().toList();
+        lastStartedAt = Instant.now();
+        try {
+            executor.execute(() -> run(target));
+        } catch (RuntimeException e) {
+            running.set(false);
+            throw e;
+        }
+        return true;
+    }
+
+    private void run(List<String> symbols) {
+        try {
+            lastSummary = ingestor.ingestAll(symbols);
+            lastError = null;
+        } catch (RuntimeException e) {
+            lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
+            log.error("price ingestion run failed", e);
+        } finally {
+            lastFinishedAt = Instant.now();
+            running.set(false);
+        }
+    }
+
+    @Scheduled(cron = "${app.ingestion.cron:0 15 17 * * MON-FRI}", zone = "${app.ingestion.timezone:America/New_York}")
+    public void scheduled() {
+        if (!props.isEnabled() || !available()) {
+            return;
+        }
+        if (!trigger(List.of())) {
+            log.info("scheduled ingestion skipped: previous run still in progress");
+        }
+    }
+
+    public Status status() {
+        return new Status(available(), running.get(), lastStartedAt, lastFinishedAt, lastSummary, lastError);
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.trim().toUpperCase(Locale.ROOT);
+    }
+}

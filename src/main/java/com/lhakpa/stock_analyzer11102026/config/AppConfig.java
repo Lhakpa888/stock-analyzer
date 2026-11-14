@@ -7,6 +7,9 @@ import com.lhakpa.stock_analyzer11102026.application.ScanScheduler;
 import com.lhakpa.stock_analyzer11102026.application.ScanService;
 import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
 import com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary;
+import com.lhakpa.stock_analyzer11102026.ingestion.IngestionRunner;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceHistoryIngestionService;
 import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanRunRepository;
@@ -28,17 +31,22 @@ import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.Executors;
 
 @Configuration
 @EnableCaching
 @EnableScheduling
-@EnableConfigurationProperties({ScoringProperties.class, DataProperties.class, ScanProperties.class})
+@EnableConfigurationProperties({ScoringProperties.class, DataProperties.class, ScanProperties.class,
+        IngestionProperties.class})
 public class AppConfig {
 
     @Bean
@@ -104,6 +112,27 @@ public class AppConfig {
     @Bean
     ScanScheduler scanScheduler(ScanService scanService, ScanProperties scan) {
         return new ScanScheduler(scanService, scan);
+    }
+
+    @Bean
+    PriceBarStore priceBarStore(JdbcTemplate jdbc) {
+        return new PriceBarStore(jdbc);
+    }
+
+    @Bean
+    IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
+                                    PriceBarStore store, PlatformTransactionManager txManager, Clock clock) {
+        IngestionRunner.Ingestor ingestor = null;
+        if (data.getMode() == DataProperties.Mode.LIVE) {
+            ingestor = new PriceHistoryIngestionService(gateway.marketProvider(), store,
+                    new TransactionTemplate(txManager), clock, ingestion.getLookbackYears(),
+                    ingestion.getOverlapDays(), data.getAlpaca().getFeed())::ingestAll;
+        }
+        return new IngestionRunner(ingestor, ingestion, data.getBenchmarks(), Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "price-ingestion");
+            t.setDaemon(true);
+            return t;
+        }));
     }
 
     /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */

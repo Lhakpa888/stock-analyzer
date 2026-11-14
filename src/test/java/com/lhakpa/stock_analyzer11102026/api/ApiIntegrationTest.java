@@ -120,6 +120,20 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void ingestionIsRejectedInDemoModeSoSyntheticBarsNeverReachTheStore() throws Exception {
+        mvc.perform(post("/api/v1/ingestion/runs"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.accepted").value(false));
+        mvc.perform(get("/api/v1/ingestion/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.run.available").value(false))
+                .andExpect(jsonPath("$.checkpoints", hasSize(0)));
+        mvc.perform(get("/api/v1/stocks/AAPL/stored-bars"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
     void openApiDocsAreServed() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     }

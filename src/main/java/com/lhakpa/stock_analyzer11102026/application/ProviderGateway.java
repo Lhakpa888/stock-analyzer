@@ -40,6 +40,11 @@ public class ProviderGateway {
         return institutional.holdings(ticker);
     }
 
+    /** Uncached provider, for ingestion jobs that must always see the provider's current data. */
+    public MarketDataProvider marketProvider() {
+        return market;
+    }
+
     public String marketProviderName() {
         return market.name();
     }

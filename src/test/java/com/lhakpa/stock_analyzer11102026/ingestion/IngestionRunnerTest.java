@@ -1,0 +1,85 @@
+package com.lhakpa.stock_analyzer11102026.ingestion;
+
+import com.lhakpa.stock_analyzer11102026.config.IngestionProperties;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceHistoryIngestionService.RunSummary;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Executor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class IngestionRunnerTest {
+
+    final List<List<String>> runs = new ArrayList<>();
+
+    IngestionRunner.Ingestor recording() {
+        return symbols -> {
+            runs.add(symbols);
+            return new RunSummary(symbols.size(), symbols.size(), 0, 0, 0, List.of());
+        };
+    }
+
+    static IngestionProperties props(List<String> symbols) {
+        IngestionProperties p = new IngestionProperties();
+        p.setSymbols(symbols);
+        return p;
+    }
+
+    @Test
+    void defaultSymbolsAreBenchmarksPlusConfiguredWithoutDuplicates() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of("msft", "SPY", " nvda ")),
+                List.of("SPY", "QQQ"), Runnable::run);
+
+        assertThat(r.defaultSymbols()).containsExactly("SPY", "QQQ", "MSFT", "NVDA");
+    }
+
+    @Test
+    void triggerRunsRequestedSymbolsAndRecordsLastSummary() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run);
+
+        assertThat(r.trigger(List.of("aapl"))).isTrue();
+
+        assertThat(runs).containsExactly(List.of("AAPL"));
+        assertThat(r.status().running()).isFalse();
+        assertThat(r.status().lastSummary().requested()).isEqualTo(1);
+    }
+
+    @Test
+    void secondTriggerWhileRunningIsRejected() {
+        List<Runnable> queued = new ArrayList<>();
+        Executor deferred = queued::add;
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), deferred);
+
+        assertThat(r.trigger(List.of())).isTrue();
+        assertThat(r.status().running()).isTrue();
+        assertThat(r.trigger(List.of())).isFalse();
+
+        queued.get(0).run();
+        assertThat(r.status().running()).isFalse();
+        assertThat(runs).containsExactly(List.of("SPY"));
+    }
+
+    @Test
+    void failedRunReleasesTheGuardAndRecordsError() {
+        IngestionRunner r = new IngestionRunner(symbols -> { throw new IllegalStateException("db down"); },
+                props(List.of()), List.of("SPY"), Runnable::run);
+
+        r.trigger(List.of());
+
+        assertThat(r.status().running()).isFalse();
+        assertThat(r.status().lastError()).contains("db down");
+        assertThat(r.trigger(List.of())).isTrue();
+    }
+
+    @Test
+    void unavailableInDemoMode() {
+        IngestionRunner r = new IngestionRunner(null, props(List.of()), List.of("SPY"), Runnable::run);
+
+        assertThat(r.available()).isFalse();
+        assertThatThrownBy(() -> r.trigger(List.of())).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("LIVE");
+    }
+}
