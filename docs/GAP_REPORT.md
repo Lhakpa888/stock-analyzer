@@ -87,3 +87,15 @@ Known limitations:
 - React+TS dashboard in `frontend/` (Vite): Radar, Analyze, Market, Ingestion tabs over `/api/v1`.
   Dev server proxies to :8080. Run: `cd frontend && npm run dev`.
 - Tests: 215 green.
+
+## Iteration 4 — Phase 3 backtesting (2026-11-14)
+
+- `POST /api/v1/backtests` + `GET /api/v1/backtests/strategies`. Strategies: `breakout` (mirrors the app's
+  confirmed-breakout setup: close > prior-50-bar high, rvol >= configured threshold, above SMA200; ATR/max-loss stop,
+  SMA50 or 63-session exit) and `buyhold` baseline.
+- Engine: signals on close, fills at next open (no lookahead); intra-bar stops fill at stop or open on gaps;
+  all-in sizing; no commissions/dividends/slippage; per-trade R multiples; buy-hold baseline per symbol.
+- Live check (5 megacaps, 3y stored bars): 21 trades, 38.1% win rate, +10.99% equal-weight vs +56.67% buy-hold —
+  the breakout rules underperformed buy-hold on this sample. Reported as measured.
+- Dashboard gained a Backtest tab (strategy select, per-symbol results, expandable trades).
+- Tests: 227 green.

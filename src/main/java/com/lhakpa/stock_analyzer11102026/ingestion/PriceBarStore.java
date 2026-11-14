@@ -50,6 +50,10 @@ public class PriceBarStore {
         return out;
     }
 
+    public List<String> symbols() {
+        return jdbc.queryForList("SELECT DISTINCT symbol FROM price_bar ORDER BY symbol", String.class);
+    }
+
     public Optional<LocalDate> latestTradeDate() {
         Date d = jdbc.queryForObject("SELECT MAX(trade_date) FROM price_bar", Date.class);
         return Optional.ofNullable(d).map(Date::toLocalDate);

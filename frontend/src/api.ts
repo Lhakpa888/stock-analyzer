@@ -203,6 +203,31 @@ export interface IngestionStatus {
   }[];
 }
 
+export interface BacktestTrade {
+  entryDate: string; entryPrice: number; exitDate: string; exitPrice: number;
+  stopPrice: number; returnPct: number; rMultiple: number; holdingDays: number;
+  exitReason: string; exitBasis: string;
+}
+
+export interface BacktestResult {
+  symbol: string; strategy: string; from: string; asOf: string; bars: number;
+  trades: BacktestTrade[]; winRatePct: number | null; avgReturnPct: number | null;
+  avgR: number | null; totalReturnPct: number | null; maxDrawdownPct: number | null;
+  profitFactor: number | null; buyHoldReturnPct: number | null; notes: string[];
+}
+
+export interface BacktestReport {
+  strategy: string; from: string; to: string;
+  results: BacktestResult[];
+  skipped: { symbol: string; reason: string }[];
+  aggregate: {
+    symbolsTested: number; totalTrades: number; winRatePct: number | null;
+    avgReturnPct: number | null; avgR: number | null;
+    equalWeightReturnPct: number | null; avgBuyHoldReturnPct: number | null;
+  };
+  notes: string[];
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
@@ -226,5 +251,15 @@ export const api = {
     const q = symbols ? `?symbols=${encodeURIComponent(symbols)}` : '';
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
     return r.json() as Promise<{ accepted: boolean; reason?: string; symbols?: string[] }>;
+  },
+  backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
+  backtest: async (strategy: string, symbols: string[]) => {
+    const r = await fetch('/api/v1/backtests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ strategy, symbols }),
+    });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json() as Promise<BacktestReport>;
   },
 };

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
@@ -110,6 +111,22 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.measured").value(0))
                 .andExpect(jsonPath("$.universeLabel", notNullValue()))
                 .andExpect(jsonPath("$.notes[0]", notNullValue()));
+    }
+
+    @Test
+    void backtestEndpointsRespondInDemoMode() throws Exception {
+        mvc.perform(get("/api/v1/backtests/strategies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.breakout", notNullValue()))
+                .andExpect(jsonPath("$.buyhold", notNullValue()));
+
+        mvc.perform(post("/api/v1/backtests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"strategy\":\"breakout\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.strategy").value("breakout"))
+                .andExpect(jsonPath("$.results").isArray())
+                .andExpect(jsonPath("$.notes", notNullValue()));
     }
 
     @Test

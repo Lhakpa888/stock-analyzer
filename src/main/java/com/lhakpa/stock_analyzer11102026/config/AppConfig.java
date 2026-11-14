@@ -5,6 +5,7 @@ import com.lhakpa.stock_analyzer11102026.application.AnalysisService;
 import com.lhakpa.stock_analyzer11102026.application.ProviderGateway;
 import com.lhakpa.stock_analyzer11102026.application.ScanScheduler;
 import com.lhakpa.stock_analyzer11102026.application.ScanService;
+import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestService;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthCalculator;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthService;
 import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
@@ -127,6 +128,11 @@ public class AppConfig {
     @Bean
     MarketBreadthService marketBreadthService(PriceBarStore store, DataProperties data) {
         return new MarketBreadthService(store, data.getBenchmarks(), new MarketBreadthCalculator());
+    }
+
+    @Bean
+    BacktestService backtestService(PriceBarStore store, DataProperties data, ScoringProperties scoring) {
+        return new BacktestService(store, data.getBenchmarks(), scoring);
     }
 
     @Bean

@@ -1,0 +1,116 @@
+import { Fragment, useEffect, useState } from 'react';
+import { api, type BacktestReport } from '../api';
+
+export default function BacktestView() {
+  const [strategies, setStrategies] = useState<string[]>([]);
+  const [strategy, setStrategy] = useState('breakout');
+  const [symbols, setSymbols] = useState('');
+  const [report, setReport] = useState<BacktestReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.backtestStrategies().then((m) => setStrategies(Object.keys(m))).catch(() => {});
+  }, []);
+
+  const run = async () => {
+    setBusy(true); setError(null);
+    try {
+      const list = symbols.trim() ? symbols.split(',').map((s) => s.trim()).filter(Boolean) : [];
+      setReport(await api.backtest(strategy, list));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const a = report?.aggregate;
+  return (
+    <>
+      <div className="panel section-row">
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <select value={strategy} onChange={(e) => setStrategy(e.target.value)}
+            style={{ background: '#0d1117', color: 'var(--text)', border: '1px solid var(--border)', borderRadius: 6, padding: '8px 10px' }}>
+            {strategies.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <input className="ticker" style={{ width: 320 }} placeholder="Symbols (blank = all stored stocks)"
+            value={symbols} onChange={(e) => setSymbols(e.target.value)} />
+        </div>
+        <button className="action" onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run backtest'}</button>
+      </div>
+      {error && <p className="error">{error}</p>}
+      {a && (
+        <>
+          <div className="grid grid-3">
+            <div className="panel stat">
+              <div className="value">{a.equalWeightReturnPct != null ? `${a.equalWeightReturnPct}%` : '—'}</div>
+              <div className="label">Equal-weight return ({a.symbolsTested} symbols)</div>
+            </div>
+            <div className="panel stat">
+              <div className="value">{a.winRatePct != null ? `${a.winRatePct}%` : '—'}</div>
+              <div className="label">Win rate ({a.totalTrades} trades)</div>
+            </div>
+            <div className="panel stat">
+              <div className="value">{a.avgBuyHoldReturnPct != null ? `${a.avgBuyHoldReturnPct}%` : '—'}</div>
+              <div className="label">Avg buy-hold baseline</div>
+            </div>
+          </div>
+          <div className="panel">
+            <h2>Per-symbol results {report && <span className="small muted">· {report.from} → {report.to}</span>}</h2>
+            <table>
+              <thead>
+                <tr><th>Symbol</th><th className="num">Trades</th><th className="num">Win%</th><th className="num">Avg ret</th><th className="num">Avg R</th><th className="num">Total</th><th className="num">Max DD</th><th className="num">Buy-hold</th></tr>
+              </thead>
+              <tbody>
+                {report!.results.map((r) => (
+                  <Fragment key={r.symbol}>
+                    <tr className="clickable" onClick={() => setExpanded(expanded === r.symbol ? null : r.symbol)}>
+                      <td><strong>{r.symbol}</strong></td>
+                      <td className="num">{r.trades.length}</td>
+                      <td className="num">{r.winRatePct ?? '—'}</td>
+                      <td className="num">{r.avgReturnPct ?? '—'}</td>
+                      <td className="num">{r.avgR ?? '—'}</td>
+                      <td className="num">{r.totalReturnPct}%</td>
+                      <td className="num">{r.maxDrawdownPct}%</td>
+                      <td className="num">{r.buyHoldReturnPct}%</td>
+                    </tr>
+                    {expanded === r.symbol && (
+                      <tr key={r.symbol + '-trades'}>
+                        <td colSpan={8}>
+                          <table>
+                            <thead><tr><th>Entry</th><th className="num">Price</th><th>Exit</th><th className="num">Price</th><th className="num">Ret%</th><th className="num">R</th><th>Why</th></tr></thead>
+                            <tbody>
+                              {r.trades.map((t, i) => (
+                                <tr key={i}>
+                                  <td>{t.entryDate}</td><td className="num">{t.entryPrice.toFixed(2)}</td>
+                                  <td>{t.exitDate}</td><td className="num">{t.exitPrice.toFixed(2)}</td>
+                                  <td className="num" style={{ color: t.returnPct >= 0 ? 'var(--pass)' : 'var(--fail)' }}>{t.returnPct}</td>
+                                  <td className="num">{t.rMultiple}</td>
+                                  <td className="muted small">{t.exitReason}{t.exitBasis ? ` — ${t.exitBasis}` : ''}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </tbody>
+            </table>
+            {report!.skipped.length > 0 && (
+              <p className="small muted" style={{ marginTop: 8 }}>
+                Skipped: {report!.skipped.map((s) => `${s.symbol} (${s.reason})`).join(', ')}
+              </p>
+            )}
+          </div>
+          <div className="panel">
+            <ul className="evidence">{report!.notes.map((n, i) => <li key={i}>• {n}</li>)}</ul>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
