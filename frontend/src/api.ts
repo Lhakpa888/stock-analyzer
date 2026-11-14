@@ -67,7 +67,8 @@ export interface ComponentScore {
   maxPoints: number;
   status: string;
   evidence: string[];
-  unavailable: string[];
+  warnings: string[];
+  missing: string[];
 }
 
 export interface CanSlimResult {
@@ -114,16 +115,18 @@ export interface FinancialHealth {
 export interface TradeSetup {
   status: string;
   pattern: string | null;
-  pivotPrice: number | null;
-  entryPrice: number | null;
-  entryBasis: string | null;
-  invalidationPrice: number | null;
-  invalidationBasis: string | null;
+  currentPrice: number | null;
+  entry: number | null;
+  entryRationale: string | null;
+  stop: number | null;
+  stopRationale: string | null;
   riskPerShare: number | null;
-  scenarios: { label: string; targetPrice: number; riskReward: number }[];
+  riskPct: number | null;
+  distanceFromEntryPct: number | null;
+  extended: boolean;
+  scenarios: { label: string; target: number; rewardPerShare: number; riskReward: number; assumption: string }[];
   horizons: { label: string; sessions: number; upperBand: number; lowerBand: number; basis: string }[];
-  reasons: string[];
-  warnings: string[];
+  notes: string[];
 }
 
 export interface AnalysisReport {
@@ -133,7 +136,7 @@ export interface AnalysisReport {
   asOf: string;
   dataMode: string;
   synthetic: boolean;
-  classification: { classification: string; reasons: string[] };
+  classification: { classification: string; reasons: string[]; riskFlags: string[] };
   canSlim: CanSlimResult;
   technicalScore: ComponentScore;
   institutionalConviction: ComponentScore;
@@ -146,11 +149,10 @@ export interface AnalysisReport {
   unavailableMetrics: string[];
   dataWarnings: string[];
   explanation: {
-    headline: string;
-    supportingReasons: string[];
-    risks: string[];
+    summary: string;
+    whyQualified: string[];
     whatInvalidates: string[];
-    disclaimers: string[];
+    missingEvidence: string[];
   };
   disclaimer: string;
 }

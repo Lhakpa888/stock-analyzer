@@ -6,6 +6,7 @@ import MarketView from './views/MarketView';
 import IngestionView from './views/IngestionView';
 import BacktestView from './views/BacktestView';
 import PaperView from './views/PaperView';
+import ErrorBoundary from './ErrorBoundary';
 
 const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
@@ -25,12 +26,14 @@ export default function App() {
         </nav>
       </header>
       <main>
-        {tab === 'Radar' && <RadarView />}
-        {tab === 'Analyze' && <AnalyzeView />}
-        {tab === 'Market' && <MarketView />}
-        {tab === 'Backtest' && <BacktestView />}
-        {tab === 'Paper' && <PaperView />}
-        {tab === 'Ingestion' && <IngestionView />}
+        <ErrorBoundary section={tab.toLowerCase()} key={tab}>
+          {tab === 'Radar' && <RadarView />}
+          {tab === 'Analyze' && <AnalyzeView />}
+          {tab === 'Market' && <MarketView />}
+          {tab === 'Backtest' && <BacktestView />}
+          {tab === 'Paper' && <PaperView />}
+          {tab === 'Ingestion' && <IngestionView />}
+        </ErrorBoundary>
       </main>
       <footer className="disclaimer">
         Research classification only — not investment advice and not a recommendation to buy or sell.

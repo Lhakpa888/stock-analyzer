@@ -51,6 +51,20 @@ export default function AnalyzeView() {
       {error && <p className="error">{error}</p>}
       {report && (
         <>
+          <div className="panel section-row">
+            <h2 style={{ margin: 0 }}>
+              {report.companyName} <span className="muted small">({report.ticker})</span>
+            </h2>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <span className={`badge ${report.classification.classification}`}>
+                {report.classification.classification.replace(/_/g, ' ')}
+              </span>
+              <span className={`badge ${report.marketRegime.regime}`}>
+                market: {report.marketRegime.regime.replace(/_/g, ' ')}
+              </span>
+              <span className="muted small">as of {report.asOf}</span>
+            </div>
+          </div>
           <div className="grid grid-3">
             <div className="panel">
               <h3>CAN SLIM</h3>
@@ -113,20 +127,34 @@ export default function AnalyzeView() {
               <h2>Trade setup</h2>
               <p>
                 <span className={`badge ${report.tradeSetup.status}`}>{report.tradeSetup.status}</span>
-                {report.tradeSetup.pattern && <span className="small muted"> {report.tradeSetup.pattern.replace(/_/g, ' ')}</span>}
+                {report.tradeSetup.pattern && report.tradeSetup.pattern !== 'NONE' && (
+                  <span className="small muted"> {report.tradeSetup.pattern.replace(/_/g, ' ')}</span>
+                )}
+                {report.tradeSetup.currentPrice != null && (
+                  <span className="small muted"> · last {report.tradeSetup.currentPrice.toFixed(2)}</span>
+                )}
               </p>
-              {report.tradeSetup.entryPrice != null && (
+              {report.tradeSetup.entry != null && (
                 <table>
                   <tbody>
-                    <tr><td>Entry</td><td className="num">{report.tradeSetup.entryPrice.toFixed(2)}</td><td className="muted small">{report.tradeSetup.entryBasis}</td></tr>
-                    <tr><td>Stop</td><td className="num">{report.tradeSetup.invalidationPrice?.toFixed(2) ?? '—'}</td><td className="muted small">{report.tradeSetup.invalidationBasis}</td></tr>
+                    <tr><td>Entry</td><td className="num">{report.tradeSetup.entry.toFixed(2)}</td><td className="muted small">{report.tradeSetup.entryRationale}</td></tr>
+                    <tr><td>Stop</td><td className="num">{report.tradeSetup.stop?.toFixed(2) ?? '—'}</td><td className="muted small">{report.tradeSetup.stopRationale}</td></tr>
+                    {report.tradeSetup.riskPerShare != null && (
+                      <tr><td>Risk/share</td><td className="num">{report.tradeSetup.riskPerShare.toFixed(2)}</td>
+                        <td className="muted small">{report.tradeSetup.riskPct != null ? `${report.tradeSetup.riskPct.toFixed(1)}% of entry` : ''}</td></tr>
+                    )}
                     {report.tradeSetup.scenarios.map((s) => (
-                      <tr key={s.label}><td>{s.label}</td><td className="num">{s.targetPrice.toFixed(2)}</td><td className="num">R:R {s.riskReward.toFixed(1)}</td></tr>
+                      <tr key={s.label}><td>{s.label}</td><td className="num">{s.target.toFixed(2)}</td><td className="num">R:R {s.riskReward.toFixed(1)}</td></tr>
                     ))}
                   </tbody>
                 </table>
               )}
-              {report.tradeSetup.horizons?.length > 0 && (
+              {report.tradeSetup.extended && (
+                <p className="small muted">
+                  Extended {report.tradeSetup.distanceFromEntryPct?.toFixed(1) ?? '—'}% above entry — chase risk.
+                </p>
+              )}
+              {(report.tradeSetup.horizons?.length ?? 0) > 0 && (
                 <>
                   <h3>Research horizons</h3>
                   <table>
@@ -143,20 +171,50 @@ export default function AnalyzeView() {
                   <p className="small muted">{report.tradeSetup.horizons[0].basis}</p>
                 </>
               )}
-              <ul className="evidence">{report.tradeSetup.reasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+              <ul className="evidence">{report.tradeSetup.notes.map((r, i) => <li key={i}>• {r}</li>)}</ul>
             </div>
             <div className="panel">
               <h2>Explanation</h2>
-              <p>{report.explanation.headline}</p>
-              <h3>Why</h3>
-              <ul className="evidence">{report.explanation.supportingReasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+              <p>{report.explanation.summary}</p>
+              <h3>Why {report.classification.classification.replace(/_/g, ' ').toLowerCase()}</h3>
+              <ul className="evidence">{report.explanation.whyQualified.map((r, i) => <li key={i}>• {r}</li>)}</ul>
               <h3>What invalidates this</h3>
               <ul className="evidence">{report.explanation.whatInvalidates.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+              {report.explanation.missingEvidence.length > 0 && (
+                <>
+                  <h3>Missing evidence</h3>
+                  <ul className="evidence">{report.explanation.missingEvidence.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+                </>
+              )}
               {report.unavailableMetrics.length > 0 && (
                 <details style={{ marginTop: 8 }}>
                   <summary>Unavailable data ({report.unavailableMetrics.length})</summary>
                   <ul className="evidence">{report.unavailableMetrics.map((u, i) => <li key={i}>• {u}</li>)}</ul>
                 </details>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-2">
+            <div className="panel">
+              <h2>Classification: {report.classification.classification.replace(/_/g, ' ')}</h2>
+              <ul className="evidence">{report.classification.reasons.map((r, i) => <li key={i}>• {r}</li>)}</ul>
+            </div>
+            <div className="panel">
+              <h2>Risks</h2>
+              {report.classification.riskFlags.length === 0 && report.weaknesses.length === 0 ? (
+                <p className="muted small">No risk flags raised.</p>
+              ) : (
+                <ul className="evidence">
+                  {report.classification.riskFlags.map((r, i) => <li key={`rf${i}`}>• {r}</li>)}
+                  {report.weaknesses.map((w, i) => <li key={`w${i}`}>• {w}</li>)}
+                </ul>
+              )}
+              {report.strengths.length > 0 && (
+                <>
+                  <h3>Strengths</h3>
+                  <ul className="evidence">{report.strengths.map((s, i) => <li key={i}>• {s}</li>)}</ul>
+                </>
               )}
             </div>
           </div>
