@@ -145,6 +145,12 @@ public class AppConfig {
     }
 
     @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.candle.CandleAnalysisService candleAnalysisService(
+            PriceBarStore store, Clock clock) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.candle.CandleAnalysisService(store, clock);
+    }
+
+    @Bean
     MarketBreadthService marketBreadthService(PriceBarStore store, DataProperties data) {
         return new MarketBreadthService(store, data.getBenchmarks(), new MarketBreadthCalculator());
     }
