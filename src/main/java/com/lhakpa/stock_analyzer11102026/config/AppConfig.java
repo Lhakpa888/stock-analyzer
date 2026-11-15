@@ -113,8 +113,25 @@ public class AppConfig {
     @Bean
     ScanService scanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                             ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
-                            Clock clock, DataProperties data) {
-        return new ScanService(analysis, universe, scan, scoring, runs, candidates, clock, data.getMode().name());
+                            Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog) {
+        return new ScanService(analysis, universe, catalog, scan, scoring, runs, candidates, clock, data.getMode().name());
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore symbolMasterStore(JdbcTemplate jdbc) {
+        return new com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore(jdbc);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog universeCatalog(
+            com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore store) {
+        return new com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog(store);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.universe.UniverseRefreshService universeRefreshService(
+            com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore store, Clock clock) {
+        return new com.lhakpa.stock_analyzer11102026.universe.UniverseRefreshService(store, clock);
     }
 
     @Bean

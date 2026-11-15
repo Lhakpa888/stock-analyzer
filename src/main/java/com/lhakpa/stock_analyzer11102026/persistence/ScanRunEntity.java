@@ -29,6 +29,9 @@ public class ScanRunEntity {
     @Column(name = "data_mode", nullable = false, length = 8)
     private String dataMode;
 
+    @Column(name = "universe", nullable = false, length = 32)
+    private String universe = "ALPACA_LIQUID";
+
     @Column(name = "universe_size", nullable = false)
     private int universeSize;
 
@@ -60,6 +63,10 @@ public class ScanRunEntity {
         this.startedAt = startedAt;
     }
 
+    public void setUniverse(String universe) {
+        this.universe = universe;
+    }
+
     public void complete(int universeSize, int analyzed, int candidates, int skipped, Instant finishedAt) {
         this.status = Status.COMPLETED.name();
         this.universeSize = universeSize;
@@ -79,6 +86,7 @@ public class ScanRunEntity {
     public String getStatus() { return status; }
     public String getTriggerSource() { return triggerSource; }
     public String getDataMode() { return dataMode; }
+    public String getUniverse() { return universe; }
     public int getUniverseSize() { return universeSize; }
     public int getAnalyzedCount() { return analyzedCount; }
     public int getCandidateCount() { return candidateCount; }

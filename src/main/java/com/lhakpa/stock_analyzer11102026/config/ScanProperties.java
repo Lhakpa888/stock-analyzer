@@ -12,6 +12,7 @@ public class ScanProperties {
     private String cron = "0 30 16 * * MON-FRI";
     private String timezone = "America/New_York";
     private int universeMax = 250;
+    private String universe = "ALPACA_LIQUID"; // ALPACA_LIQUID | SP500 | NASDAQ100 | NASDAQ_ALL | NASDAQ_ETFS | ETFS | ALL
     private int topN = 10;
 
     // Eligibility filters applied before opportunity classification.
@@ -31,6 +32,8 @@ public class ScanProperties {
     public void setTimezone(String timezone) { this.timezone = timezone; }
     public int getUniverseMax() { return universeMax; }
     public void setUniverseMax(int universeMax) { this.universeMax = universeMax; }
+    public String getUniverse() { return universe; }
+    public void setUniverse(String universe) { this.universe = universe; }
     public int getTopN() { return topN; }
     public void setTopN(int topN) { this.topN = topN; }
     public Double getMinPrice() { return minPrice; }

@@ -33,6 +33,7 @@ public class ScanService {
 
     private final AnalysisService analysis;
     private final UniverseProvider universe;
+    private final com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog;
     private final ScanProperties scan;
     private final ScoringProperties scoring;
     private final ScanRunRepository runs;
@@ -44,8 +45,16 @@ public class ScanService {
     public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                        Clock clock, String dataMode) {
+        this(analysis, universe, null, scan, scoring, runs, candidates, clock, dataMode);
+    }
+
+    public ScanService(AnalysisService analysis, UniverseProvider universe,
+                       com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog, ScanProperties scan,
+                       ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
+                       Clock clock, String dataMode) {
         this.analysis = analysis;
         this.universe = universe;
+        this.catalog = catalog;
         this.scan = scan;
         this.scoring = scoring;
         this.runs = runs;
@@ -62,8 +71,14 @@ public class ScanService {
         int analyzed = 0;
         int skipped = 0;
         List<ScanCandidateEntity> found = new ArrayList<>();
+        String universeName = scan.getUniverse() == null || scan.getUniverse().isBlank()
+                ? com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog.ALPACA_LIQUID
+                : scan.getUniverse().trim().toUpperCase(java.util.Locale.ROOT);
         try {
-            List<String> tickers = universe.tickers();
+            List<String> tickers = catalog != null && catalog.isStored(universeName)
+                    ? catalog.symbols(universeName)
+                    : universe.tickers();
+            run.setUniverse(universeName);
             if (scan.getUniverseMax() > 0 && tickers.size() > scan.getUniverseMax()) {
                 tickers = tickers.subList(0, scan.getUniverseMax());
             }

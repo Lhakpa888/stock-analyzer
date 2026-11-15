@@ -40,7 +40,7 @@ public class ScanController {
     public ScanRunView triggerScan() {
         // The run row is created inside scan(); return a lightweight acknowledgement.
         scanExecutor.submit(() -> scanService.scan("MANUAL"));
-        return new ScanRunView(null, "RUNNING", "MANUAL", null, 0, 0, 0, 0, null, null, null);
+        return new ScanRunView(null, "RUNNING", "MANUAL", null, null, 0, 0, 0, 0, null, null, null);
     }
 
     @GetMapping("/scans")
