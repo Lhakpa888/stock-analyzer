@@ -11,7 +11,16 @@ export default function RadarView() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<Candidate | null>(null);
 
-  const load = () => api.radar().then(setRadar).catch((e) => setError(e.message));
+  const load = () => api.radar()
+    .then((r) => { setRadar(r); setError(null); })
+    .catch((e) => {
+      // First-run state: backend returns 404 until any scan has completed.
+      if (e instanceof Error && e.message.startsWith('404')) {
+        setRadar({ run: null, regime: null, candidates: [] });
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    });
   useEffect(() => {
     load();
     const t = setInterval(load, 15_000);
@@ -63,7 +72,7 @@ export default function RadarView() {
         <h2>Candidates</h2>
         {radar.candidates.length === 0 && (
           <p className="muted small">
-            No candidates in the latest run.
+            {run ? 'No candidates in the latest run.' : 'No scan has run yet — use Run scan above.'}
             {run?.errorMessage ? ` Error: ${run.errorMessage}` : ''}
           </p>
         )}
@@ -83,7 +92,8 @@ export default function RadarView() {
                   <td className="num">{c.rank}</td>
                   <td><strong>{c.ticker}</strong></td>
                   <td className="muted">{c.companyName}</td>
-                  <td><span className={`badge ${c.state}`}>{c.state.replace(/_/g, ' ')}</span></td>
+                  <td><span className={`badge ${c.state}`}>{c.state.replace(/_/g, ' ')}</span>
+                    <span className="muted small">{c.assetType ? ` · ${c.assetType}` : ''}</span></td>
                   <td className="num">{c.canSlimScore.toFixed(0)}</td>
                   <td className="num">{c.technicalScore.toFixed(0)}</td>
                   <td className="num">{c.institutionalScore.toFixed(0)}</td>

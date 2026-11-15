@@ -17,6 +17,7 @@ export interface ScanRun {
 export interface Candidate {
   id: number;
   ticker: string;
+  assetType: string | null;
   companyName: string;
   state: string;
   rank: number;
