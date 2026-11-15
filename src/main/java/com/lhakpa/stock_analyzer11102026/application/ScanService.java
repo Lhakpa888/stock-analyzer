@@ -41,6 +41,7 @@ public class ScanService {
     private final Clock clock;
     private final String dataMode;
     private final OpportunityClassifier classifier;
+    private final com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master;
 
     public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
@@ -52,6 +53,15 @@ public class ScanService {
                        com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                        Clock clock, String dataMode) {
+        this(analysis, universe, catalog, null, scan, scoring, runs, candidates, clock, dataMode);
+    }
+
+    public ScanService(AnalysisService analysis, UniverseProvider universe,
+                       com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
+                       com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master, ScanProperties scan,
+                       ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
+                       Clock clock, String dataMode) {
+        this.master = master;
         this.analysis = analysis;
         this.universe = universe;
         this.catalog = catalog;
@@ -131,7 +141,7 @@ public class ScanService {
     public Optional<RadarResponse> latestRadar() {
         return runs.findTopByOrderByStartedAtDesc().map(run -> new RadarResponse(ScanRunView.from(run),
                 analysis.marketRegime(), candidates.findByScanRunIdOrderByRankAsc(run.getId()).stream()
-                        .map(CandidateView::from).toList()));
+                        .map(this::enrich).toList()));
     }
 
     public Optional<ScanRunView> run(Long id) {
@@ -139,7 +149,14 @@ public class ScanService {
     }
 
     public List<CandidateView> candidates(Long runId) {
-        return candidates.findByScanRunIdOrderByRankAsc(runId).stream().map(CandidateView::from).toList();
+        return candidates.findByScanRunIdOrderByRankAsc(runId).stream().map(this::enrich).toList();
+    }
+
+    /** Adds STOCK/ETF from the symbol master; null when the master hasn't been refreshed. */
+    private CandidateView enrich(ScanCandidateEntity e) {
+        String type = master == null ? null
+                : master.find(e.getTicker()).map(m -> m.assetType().name()).orElse(null);
+        return CandidateView.from(e, type);
     }
 
     public List<ScanRunView> recentRuns() {

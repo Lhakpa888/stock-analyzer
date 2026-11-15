@@ -113,8 +113,10 @@ public class AppConfig {
     @Bean
     ScanService scanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                             ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
-                            Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog) {
-        return new ScanService(analysis, universe, catalog, scan, scoring, runs, candidates, clock, data.getMode().name());
+                            Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
+                            com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master) {
+        return new ScanService(analysis, universe, catalog, master, scan, scoring, runs, candidates, clock,
+                data.getMode().name());
     }
 
     @Bean
@@ -148,6 +150,14 @@ public class AppConfig {
     com.lhakpa.stock_analyzer11102026.analysis.candle.CandleAnalysisService candleAnalysisService(
             PriceBarStore store, Clock clock) {
         return new com.lhakpa.stock_analyzer11102026.analysis.candle.CandleAnalysisService(store, clock);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.etf.EtfAnalysisService etfAnalysisService(
+            PriceBarStore store, com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
+            Clock clock, DataProperties data) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.etf.EtfAnalysisService(store, master, clock,
+                data.getBenchmarks().isEmpty() ? "SPY" : data.getBenchmarks().get(0));
     }
 
     @Bean
