@@ -72,3 +72,11 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 details[open] summary { margin-bottom: 8px; }
 .disclaimer { margin-top: auto; padding-top: 24px; font-size: 11px; color: var(--muted); text-align: center; }
 .statusline { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+/* candle chart pattern chips */
+.pattern-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; border-radius: 12px;
+        padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.chip:hover { border-color: var(--partial); }
+.panel.inset { background: #161b22; margin-top: 8px; }
+.section-col { display: flex; flex-direction: column; gap: 4px; }

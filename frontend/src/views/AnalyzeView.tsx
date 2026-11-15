@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type AnalysisReport, type ComponentScore, type HealthComponent } from '../api';
+import CandleChart from '../components/CandleChart';
 
 function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
   const pct = c.maxPoints > 0 ? (c.points / c.maxPoints) * 100 : 0;
@@ -20,6 +21,7 @@ function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
 
 export default function AnalyzeView() {
   const [ticker, setTicker] = useState('');
+  const [analyzed, setAnalyzed] = useState<string | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -27,6 +29,8 @@ export default function AnalyzeView() {
   const analyze = async () => {
     if (!ticker.trim()) return;
     setBusy(true); setError(null); setReport(null);
+    const sym = ticker.trim().toUpperCase();
+    setAnalyzed(sym); // chart loads even if analysis fails
     try {
       setReport(await api.analysis(ticker));
     } catch (e) {
@@ -49,6 +53,7 @@ export default function AnalyzeView() {
         <button className="action" onClick={analyze} disabled={busy}>{busy ? 'Analyzing…' : 'Analyze'}</button>
       </div>
       {error && <p className="error">{error}</p>}
+      {analyzed && <CandleChart ticker={analyzed} />}
       {report && (
         <>
           <div className="panel section-row">

@@ -255,6 +255,8 @@ export const api = {
   },
   analysis: (ticker: string) =>
     get<AnalysisReport>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/analysis`),
+  candles: (ticker: string, limit = 300) =>
+    get<CandleResponse>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/candles?limit=${limit}`),
   regime: () => get<MarketRegime>('/api/v1/market/regime'),
   breadth: () => get<MarketBreadth>('/api/v1/market/breadth'),
   ingestionStatus: () => get<IngestionStatus>('/api/v1/ingestion/status'),
@@ -291,3 +293,20 @@ export const api = {
     return r.json() as Promise<BacktestReport>;
   },
 };
+
+// --- candlestick chart + analysis (GET /api/v1/stocks/{t}/candles) ---
+export interface Candle { date: string; open: number; high: number; low: number; close: number; volume: number; }
+export interface CandleLevel { price: number; isResistance: boolean; touches: number; firstTest: string; lastTest: string; }
+export interface InterpretedPattern {
+  date: string; name: string; direction: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+  strength: number; fresh: boolean; confirmed: boolean; trendContext: string;
+  srContext: string; volumeContext: string; quality: number; invalidation: string; explanation: string;
+}
+export interface CandleAnalysis {
+  symbol: string; asOf: string; lastBarComplete: boolean; trend: string; structureSummary: string;
+  levels: CandleLevel[];
+  breakout: { broken: boolean; date: string; level: number; close: number; magnitudePct: number; relVolume: number; confirmed: boolean; reason: string } | null;
+  pullback: { present: boolean; date: string; nearLevel: number; levelKind: string; uptrend: boolean; reversalEvidence: boolean; reason: string } | null;
+  patterns: InterpretedPattern[];
+}
+export interface CandleResponse { ticker: string; candles: Candle[]; analysis: CandleAnalysis | null; }

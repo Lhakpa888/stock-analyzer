@@ -6,19 +6,32 @@ import msft from './__fixtures__/msft-analysis.json';
 import googl from './__fixtures__/googl-analysis.json';
 import nvda from './__fixtures__/nvda-analysis.json';
 import AnalyzeView from './AnalyzeView';
+
+// lightweight-charts needs canvas — stub it so AnalyzeView's embedded CandleChart mounts cleanly
+vi.mock('lightweight-charts', () => ({
+  createChart: () => ({
+    addSeries: () => ({ setData: () => {}, createPriceLine: () => {} }),
+    priceScale: () => ({ applyOptions: () => {} }),
+    timeScale: () => ({ fitContent: () => {} }),
+    applyOptions: () => {},
+    remove: () => {},
+  }),
+  CandlestickSeries: {}, HistogramSeries: {}, LineSeries: {},
+  createSeriesMarkers: () => {},
+}));
 import App from '../App';
 
 // Fixture = real GET /api/v1/stocks/BABA/analysis payload, captured 2026-11-14.
 // Regression: the page previously crashed calling .map on fields that do not
 // exist in this shape (explanation.supportingReasons, tradeSetup.reasons).
 
+// Route-aware: /candles gets an (empty) candles payload, everything else the analysis fixture.
 const fetchMock = (payload: unknown, ok = true, status = 200) =>
-  vi.fn(async () => ({
-    ok,
-    status,
-    statusText: 'OK',
-    json: async () => payload,
-  })) as unknown as typeof fetch;
+  vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    const body = url.includes('/candles') ? { ticker: 'X', candles: [], analysis: null } : payload;
+    return { ok, status, statusText: 'OK', json: async () => body };
+  }) as unknown as typeof fetch;
 
 async function analyzeBaba() {
   render(<AnalyzeView />);
