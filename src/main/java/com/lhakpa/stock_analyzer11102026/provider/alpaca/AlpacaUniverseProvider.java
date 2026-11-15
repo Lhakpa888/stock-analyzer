@@ -89,10 +89,10 @@ public class AlpacaUniverseProvider implements UniverseProvider {
             throw new ProviderUnavailableException("No Alpaca symbols inside configured price range "
                     + selection.describe() + " after snapshot filtering");
         }
-        return ranked.stream()
+        java.util.stream.Stream<Ranked> sorted = ranked.stream()
                 .sorted(Comparator.comparingDouble(Ranked::dollarVolume).reversed()
-                        .thenComparing(Ranked::symbol))
-                .limit(selection.max())
+                        .thenComparing(Ranked::symbol));
+        return (selection.max() > 0 ? sorted.limit(selection.max()) : sorted)
                 .map(Ranked::symbol)
                 .toList();
     }

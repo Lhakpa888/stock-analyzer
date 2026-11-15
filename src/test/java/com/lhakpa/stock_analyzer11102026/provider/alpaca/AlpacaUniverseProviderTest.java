@@ -188,6 +188,23 @@ class AlpacaUniverseProviderTest {
     }
 
     @Test
+    void zeroMaxReturnsFullRankedUniverseInsteadOfCapping() {
+        expectAssets(
+                asset("AAA", "A Corp", "NYSE", true, "active"),
+                asset("BBB", "B Corp", "NYSE", true, "active"),
+                asset("CCC", "C Corp", "NYSE", true, "active"),
+                asset("DDD", "D Corp", "NYSE", true, "active"));
+        server.expect(requestTo(startsWith(DATA + "/v2/stocks/snapshots?")))
+                .andRespond(withSuccess("{"
+                        + snap("AAA", 30, 1_000) + "," + snap("BBB", 30, 4_000) + ","
+                        + snap("CCC", 30, 3_000) + "," + snap("DDD", 30, 2_000) + "}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(provider(0, 500, "k").tickers()).containsExactly("BBB", "CCC", "DDD", "AAA");
+        server.verify();
+    }
+
+    @Test
     void providerNameMentionsSnapshots() {
         assertThat(provider(10, 500, "k").name()).containsIgnoringCase("snapshot");
     }

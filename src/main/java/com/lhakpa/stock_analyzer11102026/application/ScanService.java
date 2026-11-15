@@ -64,7 +64,7 @@ public class ScanService {
         List<ScanCandidateEntity> found = new ArrayList<>();
         try {
             List<String> tickers = universe.tickers();
-            if (tickers.size() > scan.getUniverseMax()) {
+            if (scan.getUniverseMax() > 0 && tickers.size() > scan.getUniverseMax()) {
                 tickers = tickers.subList(0, scan.getUniverseMax());
             }
             MarketRegimeResult regime = analysis.marketRegime();
