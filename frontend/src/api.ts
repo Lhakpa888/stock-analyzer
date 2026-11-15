@@ -130,6 +130,16 @@ export interface TradeSetup {
   notes: string[];
 }
 
+export interface DirectionalBias {
+  score: number;
+  bias: 'BULLISH' | 'NEUTRAL' | 'BEARISH';
+  factors: { name: string; points: number; maxPoints: number; detail: string }[];
+  reasons: string[];
+  risks: string[];
+  expectedRange: { low: number; high: number; horizonDays: number; basis: string } | null;
+  method: string;
+}
+
 export interface AnalysisReport {
   ticker: string;
   companyName: string;
@@ -145,6 +155,7 @@ export interface AnalysisReport {
   dataCompletenessPct: number;
   tradeSetup: TradeSetup;
   marketRegime: MarketRegime;
+  forecast: DirectionalBias | null;
   strengths: string[];
   weaknesses: string[];
   unavailableMetrics: string[];

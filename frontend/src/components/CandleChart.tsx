@@ -111,6 +111,22 @@ export default function CandleChart({ ticker }: { ticker: string }) {
           shape: (p.direction === 'BULLISH' ? 'arrowUp' : p.direction === 'BEARISH' ? 'arrowDown' : 'circle') as never,
           text: p.name.replace(/_/g, ' '),
         }));
+      // breakout / pullback annotations — the "what happened" the user asked for
+      if (a.breakout?.broken && a.breakout.date) {
+        markers.push({
+          time: toTime(a.breakout.date), position: 'belowBar' as never,
+          color: '#3fb950', shape: 'arrowUp' as never,
+          text: `B/O ${a.breakout.level.toFixed(2)}${a.breakout.confirmed ? '' : '?'}`,
+        });
+      }
+      if (a.pullback?.present && a.pullback.date) {
+        markers.push({
+          time: toTime(a.pullback.date), position: 'belowBar' as never,
+          color: '#58a6ff', shape: 'circle' as never,
+          text: `PB ${a.pullback.levelKind ?? ''} ${a.pullback.nearLevel.toFixed(2)}`.trim(),
+        });
+      }
+      markers.sort((x, y) => (x.time < y.time ? -1 : x.time > y.time ? 1 : 0));
       if (markers.length) {
         createSeriesMarkers(candleSeries, markers);
       }

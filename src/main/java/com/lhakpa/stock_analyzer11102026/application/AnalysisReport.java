@@ -1,6 +1,7 @@
 package com.lhakpa.stock_analyzer11102026.application;
 
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimResult;
+import com.lhakpa.stock_analyzer11102026.analysis.forecast.DirectionalBias;
 import com.lhakpa.stock_analyzer11102026.analysis.health.FinancialHealthResult;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeResult;
 import com.lhakpa.stock_analyzer11102026.analysis.scoring.ClassificationResult;
@@ -34,6 +35,7 @@ public record AnalysisReport(
         TechnicalSnapshot technical,
         TradeSetup tradeSetup,
         MarketRegimeResult marketRegime,
+        DirectionalBias forecast,
         HoldingsSummary holdings,
         List<String> strengths,
         List<String> weaknesses,

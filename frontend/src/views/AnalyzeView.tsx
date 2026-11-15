@@ -102,6 +102,45 @@ export default function AnalyzeView() {
             </div>
           </div>
 
+          {report.forecast && (
+            <div className="panel">
+              <h3>
+                Directional bias{' '}
+                <span className="small muted">
+                  ({report.forecast.method} · next ~{report.forecast.expectedRange?.horizonDays ?? 20} sessions)
+                </span>
+              </h3>
+              <div className="score-big">{report.forecast.score}
+                <span className="score-max">/100</span>
+                <span className={`badge ${report.forecast.bias}`} style={{ marginLeft: 10 }}>
+                  {report.forecast.bias}
+                </span>
+              </div>
+              {report.forecast.expectedRange && (
+                <p className="small muted">
+                  Volatility band {report.forecast.expectedRange.low.toFixed(2)} –{' '}
+                  {report.forecast.expectedRange.high.toFixed(2)} · {report.forecast.expectedRange.basis}
+                </p>
+              )}
+              <table>
+                <tbody>
+                  {report.forecast.factors.map((f) => (
+                    <tr key={f.name}>
+                      <td>{f.name}</td>
+                      <td className="num">{f.points}/{f.maxPoints}</td>
+                      <td className="muted small">{f.detail || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {report.forecast.reasons.map((r, i) => <p key={'r' + i} className="small">• {r}</p>)}
+              {report.forecast.risks.map((r, i) => <p key={'k' + i} className="small muted">• {r}</p>)}
+              <p className="small muted">
+                Rules-based bias from price evidence — not a price target or a recommendation to trade.
+              </p>
+            </div>
+          )}
+
           <div className="grid grid-2">
             <div className="panel">
               <h2>CAN SLIM components</h2>

@@ -47,14 +47,22 @@ public class CandleAnalysisService {
         if (bars.isEmpty()) {
             return Optional.empty();
         }
+        return Optional.of(analyzeBars(symbol, bars, clock));
+    }
+
+    /**
+     * Same pipeline as {@link #analyze(String)} but over an in-memory bar list — for callers
+     * (e.g. directional bias) that already hold bars and should not re-query the store.
+     */
+    public static CandleReport analyzeBars(String symbol, List<PriceBar> bars, Clock clock) {
         LocalDate today = LocalDate.now(clock);
         boolean lastComplete = bars.get(bars.size() - 1).date().isBefore(today);
         // completed-only slice for confirmation-dependent logic
         List<PriceBar> done = lastComplete ? bars : bars.subList(0, bars.size() - 1);
         if (done.size() < 20) {
-            return Optional.of(new CandleReport(symbol, bars.get(bars.size() - 1).date(), lastComplete,
+            return new CandleReport(symbol, bars.get(bars.size() - 1).date(), lastComplete,
                     MarketStructure.Trend.UNDEFINED.name(), "insufficient completed bars (" + done.size() + ")",
-                    List.of(), null, null, List.of()));
+                    List.of(), null, null, List.of());
         }
 
         MarketStructure.Structure st = MarketStructure.structure(done, 3);
@@ -71,16 +79,17 @@ public class CandleAnalysisService {
         int from = Math.max(0, lastIdx - 60); // keep report bounded: last ~3 months of patterns
         for (int i = from; i <= lastIdx; i++) {
             for (var p : CandlePatterns.at(done, i)) {
-                interpreted.add(interpret(done, i, p, st.trend(), levels));
+                interpreted.add(interpret(done, i, p, st.trend(), levels, clock));
             }
         }
-        return Optional.of(new CandleReport(symbol, done.get(lastIdx).date(), lastComplete,
-                st.trend().name(), st.summary(), levels, breakout, pullback, interpreted));
+        return new CandleReport(symbol, done.get(lastIdx).date(), lastComplete,
+                st.trend().name(), st.summary(), levels, breakout, pullback, interpreted);
     }
 
     /** Context wraps one detected pattern: trend, S/R, volume, invalidation, explanation, quality. */
-    private InterpretedPattern interpret(List<PriceBar> bars, int i, CandlePatterns.PatternMatch p,
-                                         MarketStructure.Trend trend, List<MarketStructure.Level> levels) {
+    private static InterpretedPattern interpret(List<PriceBar> bars, int i, CandlePatterns.PatternMatch p,
+                                         MarketStructure.Trend trend, List<MarketStructure.Level> levels,
+                                         Clock clock) {
         PriceBar bar = bars.get(i);
         boolean fresh = i >= bars.size() - 1 - FRESH_BARS;
 

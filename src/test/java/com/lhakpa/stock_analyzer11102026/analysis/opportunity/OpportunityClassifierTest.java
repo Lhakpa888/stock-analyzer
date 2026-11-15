@@ -45,6 +45,7 @@ class OpportunityClassifierTest {
                 new ClassificationResult(null, List.of(), List.of()), can, techScore, inst, null, completeness, snap,
                 setup,
                 new MarketRegimeResult(regime, LocalDate.now(), List.of(), List.of(), List.of()),
+                (com.lhakpa.stock_analyzer11102026.analysis.forecast.DirectionalBias) null,
                 (HoldingsSummary) null, List.of(), List.of(), List.of(), List.of(), List.of(), null, "d");
     }
 

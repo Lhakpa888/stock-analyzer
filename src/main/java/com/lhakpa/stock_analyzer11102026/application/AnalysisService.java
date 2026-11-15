@@ -1,6 +1,8 @@
 package com.lhakpa.stock_analyzer11102026.application;
 
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimInput;
+import com.lhakpa.stock_analyzer11102026.analysis.forecast.DirectionalBias;
+import com.lhakpa.stock_analyzer11102026.analysis.forecast.DirectionalBiasService;
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimResult;
 import com.lhakpa.stock_analyzer11102026.analysis.canslim.CanSlimScorer;
 import com.lhakpa.stock_analyzer11102026.analysis.health.FinancialHealthResult;
@@ -66,6 +68,7 @@ public class AnalysisService {
     private final ResearchClassifier classifier;
     private final ExplanationGenerator explanations;
     private final FinancialHealthScorer healthScorer = new FinancialHealthScorer();
+    private final DirectionalBiasService biasService = new DirectionalBiasService();
 
     public AnalysisService(ProviderGateway gateway, ScoringProperties props, AnalysisRunRepository repository, Clock clock,
                            String dataMode, List<String> benchmarks) {
@@ -150,9 +153,10 @@ public class AnalysisService {
                 setup, regime, List.copyOf(unavailable));
         boolean synthetic = sources.stream().anyMatch(s -> s.info() != null && s.info().synthetic());
 
+        DirectionalBias forecast = biasService.score(stockTf.bars(), tech, regime.regime(), clock);
         AnalysisReport report = new AnalysisReport(ticker, fundamentals.companyName(), timeframe, daily.last().date(),
                 clock.instant(), CALCULATION_VERSION, dataMode, synthetic, cls, canSlim, techScore, conviction,
-                health, canSlim.completenessPct(), tech, setup, regime, holdings, strengths, weaknesses,
+                health, canSlim.completenessPct(), tech, setup, regime, forecast, holdings, strengths, weaknesses,
                 List.copyOf(unavailable), warnings, sources, explanation, DISCLAIMER);
 
         repository.save(new AnalysisRunEntity(ticker, timeframe.name(), cls.classification().name(), canSlim.total(),
