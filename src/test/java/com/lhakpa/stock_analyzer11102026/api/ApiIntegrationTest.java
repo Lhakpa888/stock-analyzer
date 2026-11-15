@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
@@ -20,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** End-to-end over the real Spring context in demo mode, H2 + Flyway. */
 @SpringBootTest(properties = {"app.data.mode=demo", "app.scan.enabled=false",
         "spring.datasource.url=jdbc:h2:mem:api-it;DB_CLOSE_DELAY=-1"})
+@ActiveProfiles("test")
 @AutoConfigureMockMvc
 class ApiIntegrationTest {
 
