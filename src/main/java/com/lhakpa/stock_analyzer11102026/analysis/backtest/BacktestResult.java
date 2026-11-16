@@ -18,6 +18,9 @@ public record BacktestResult(
         Double maxDrawdownPct,
         Double profitFactor,
         Double buyHoldReturnPct,
+        Double sharpeRatio,
+        Double cagrPct,
+        double costBps,
         List<String> notes) {
 
     public record Trade(LocalDate entryDate, double entryPrice, LocalDate exitDate, double exitPrice,

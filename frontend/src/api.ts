@@ -251,6 +251,14 @@ export interface PaperPosition {
   createdAt: string;
 }
 
+function params(q: Record<string, string | number | undefined>): string {
+  const qs = Object.entries(q)
+    .filter(([, v]) => v !== undefined && v !== '' && v !== 0)
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&');
+  return qs ? `?${qs}` : '';
+}
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
@@ -295,6 +303,10 @@ export const api = {
     return r.json() as Promise<{ closed: number }>;
   },
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
+  patternStudy: (symbols?: string, limit?: number) =>
+    get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),
+  biasValidation: (symbols?: string, limit?: number, benchmark?: string) =>
+    get<BiasReport>(`/api/v1/validation/bias${params({ symbols, limit, benchmark })}`),
   backtest: async (strategy: string, symbols: string[]) => {
     const r = await fetch('/api/v1/backtests', {
       method: 'POST',
@@ -322,3 +334,34 @@ export interface CandleAnalysis {
   patterns: InterpretedPattern[];
 }
 export interface CandleResponse { ticker: string; candles: Candle[]; analysis: CandleAnalysis | null; }
+
+// --- historical signal validation (GET /api/v1/validation/*) ---
+export interface ForwardStats {
+  n: number; meanPct: number | null; medianPct: number | null; pctPositive: number | null;
+  meanMaePct: number | null; worstMaePct: number | null;
+  meanBenchPct: number | null; excessPct: number | null;
+}
+export interface PatternSplit {
+  dimension: string; bucket: string; windows: Record<string, ForwardStats>;
+}
+export interface PatternResult {
+  pattern: string; direction: string; events: number;
+  windows: Record<string, ForwardStats>; splits: PatternSplit[];
+}
+export interface PatternStudyReport {
+  symbolsScanned: number; symbolsWithEvents: number; totalEvents: number;
+  from: string; to: string;
+  baselineWindows: Record<string, ForwardStats>;
+  patterns: PatternResult[];
+  limitations: string[];
+}
+export interface BucketStats {
+  range: string; observations: number;
+  dev: Record<string, ForwardStats>; oos: Record<string, ForwardStats>;
+}
+export interface BiasReport {
+  symbolsScanned: number; observations: number; oosObservations: number;
+  from: string; to: string; oosBoundary: string | null;
+  buckets: BucketStats[]; benchmark: string | null;
+  verdict: string; limitations: string[];
+}

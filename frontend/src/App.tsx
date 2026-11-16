@@ -6,9 +6,10 @@ import MarketView from './views/MarketView';
 import IngestionView from './views/IngestionView';
 import BacktestView from './views/BacktestView';
 import PaperView from './views/PaperView';
+import ValidationView from './views/ValidationView';
 import ErrorBoundary from './ErrorBoundary';
 
-const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Ingestion'] as const;
+const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
           {tab === 'Market' && <MarketView />}
           {tab === 'Backtest' && <BacktestView />}
           {tab === 'Paper' && <PaperView />}
+          {tab === 'Validate' && <ValidationView />}
           {tab === 'Ingestion' && <IngestionView />}
         </ErrorBoundary>
       </main>

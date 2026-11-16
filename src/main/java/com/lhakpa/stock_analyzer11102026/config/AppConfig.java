@@ -171,6 +171,26 @@ public class AppConfig {
     }
 
     @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.validation.PatternStudyService patternStudyService(
+            PriceBarStore store) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.validation.PatternStudyService(store);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.validation.BiasValidationService biasValidationService(
+            PriceBarStore store, ScoringProperties scoring) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.validation.BiasValidationService(store,
+                new com.lhakpa.stock_analyzer11102026.analysis.technical.TechnicalAnalyzer(scoring),
+                new com.lhakpa.stock_analyzer11102026.analysis.forecast.DirectionalBiasService());
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeAnalyzer marketRegimeAnalyzer(
+            ScoringProperties scoring) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeAnalyzer(scoring);
+    }
+
+    @Bean
     PaperPositionStore paperPositionStore(JdbcTemplate jdbc) {
         return new PaperPositionStore(jdbc);
     }
