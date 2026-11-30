@@ -62,6 +62,46 @@ class StrategyValidationTest {
     }
 
     @Test
+    void riskBasedSizingDiffersFromAllIn() {
+        List<PriceBar> bars = flatThenBreakout(230, 40);
+        var strat = new MomentumBreakoutStrategy(null);
+        BacktestResult allIn = engine.run("X", bars, strat, 5, 0,
+                BacktestEngine.Sizing.ALL_IN, 0);
+        BacktestResult sized = engine.run("X", bars, strat, 5, 0,
+                BacktestEngine.Sizing.RISK_BASED, 0.01);
+        assertEquals("ALL_IN", allIn.sizing());
+        assertEquals("RISK_BASED", sized.sizing());
+        assertNotNull(sized.exposurePct());
+        // 1%-risk sizing risks far less capital — equity outcome must differ from all-in
+        assertNotEquals(allIn.totalReturnPct(), sized.totalReturnPct());
+    }
+
+    @Test
+    void slippageReducesReturns() {
+        List<PriceBar> bars = flatThenBreakout(230, 40);
+        var strat = new MomentumBreakoutStrategy(null);
+        BacktestResult noSlip = engine.run("X", bars, strat, 5, 0,
+                BacktestEngine.Sizing.ALL_IN, 0);
+        BacktestResult slipped = engine.run("X", bars, strat, 5, 10,
+                BacktestEngine.Sizing.ALL_IN, 0);
+        if (noSlip.trades().isEmpty()) {
+            return;
+        }
+        assertTrue(slipped.totalReturnPct() <= noSlip.totalReturnPct(),
+                "10bps/side slippage must not improve returns");
+        assertEquals(10.0, slipped.slippageBps());
+    }
+
+    @Test
+    void exposureIsBoundedBetweenZeroAndHundred() {
+        List<PriceBar> bars = flatThenBreakout(230, 40);
+        BacktestResult r = engine.run("X", bars, new MomentumBreakoutStrategy(null), 5);
+        assertNotNull(r.exposurePct());
+        assertTrue(r.exposurePct() >= 0 && r.exposurePct() <= 100);
+        assertNotNull(r.medianReturnPct());
+    }
+
+    @Test
     void sharpeAndCagrAreReported() {
         List<PriceBar> bars = flatThenBreakout(230, 40);
         BacktestResult r = engine.run("X", bars, new MomentumBreakoutStrategy(null));

@@ -130,4 +130,20 @@ public class PriceBarStore {
                     symbol, ts, msg);
         }
     }
+
+    /** Per-symbol data coverage without loading bars: bar count and date span. */
+    public record SymbolStats(String symbol, int barCount, LocalDate first, LocalDate last) { }
+
+    /** One SQL pass over price_bar grouped by symbol — used for universe coverage accounting. */
+    public Map<String, SymbolStats> symbolStats() {
+        Map<String, SymbolStats> out = new LinkedHashMap<>();
+        jdbc.query("SELECT symbol, COUNT(*), MIN(trade_date), MAX(trade_date) FROM price_bar GROUP BY symbol",
+                rs -> {
+                    Date f = rs.getDate(3);
+                    Date l = rs.getDate(4);
+                    out.put(rs.getString(1), new SymbolStats(rs.getString(1), rs.getInt(2),
+                            f == null ? null : f.toLocalDate(), l == null ? null : l.toLocalDate()));
+                });
+        return out;
+    }
 }

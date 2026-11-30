@@ -13,6 +13,7 @@ public record BacktestResult(
         List<Trade> trades,
         Double winRatePct,
         Double avgReturnPct,
+        Double medianReturnPct,
         Double avgR,
         Double totalReturnPct,
         Double maxDrawdownPct,
@@ -20,7 +21,10 @@ public record BacktestResult(
         Double buyHoldReturnPct,
         Double sharpeRatio,
         Double cagrPct,
+        Double exposurePct,       // fraction of evaluated days spent in a position
         double costBps,
+        double slippageBps,
+        String sizing,            // ALL_IN | RISK_BASED
         List<String> notes) {
 
     public record Trade(LocalDate entryDate, double entryPrice, LocalDate exitDate, double exitPrice,

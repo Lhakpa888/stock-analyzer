@@ -191,6 +191,44 @@ public class AppConfig {
     }
 
     @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.validation.UniverseResolver universeResolver(
+            com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
+            PriceBarStore store) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.validation.UniverseResolver(
+                catalog, store);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.validation.ValidationJobStore validationJobStore(
+            JdbcTemplate jdbc) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.validation.ValidationJobStore(jdbc);
+    }
+
+    /** Async broad-universe validation jobs; the optional ingest path exists only in LIVE mode. */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.validation.ValidationJobService validationJobService(
+            com.lhakpa.stock_analyzer11102026.analysis.validation.ValidationJobStore jobs,
+            com.lhakpa.stock_analyzer11102026.analysis.validation.UniverseResolver resolver,
+            com.lhakpa.stock_analyzer11102026.analysis.validation.PatternStudyService patterns,
+            com.lhakpa.stock_analyzer11102026.analysis.validation.BiasValidationService bias,
+            BacktestService backtests, PriceBarStore store,
+            com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegimeAnalyzer regimeAnalyzer,
+            DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
+            PlatformTransactionManager txManager, Clock clock,
+            @org.springframework.beans.factory.annotation.Value("${app.validation.workers:2}") int workers) {
+        PriceHistoryIngestionService ingestor = null;
+        if (data.getMode() == DataProperties.Mode.LIVE) {
+            ingestor = new PriceHistoryIngestionService(gateway.marketProvider(), store,
+                    new TransactionTemplate(txManager), clock, ingestion.getLookbackYears(),
+                    ingestion.getOverlapDays(), data.getAlpaca().getFeed());
+        }
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+        return new com.lhakpa.stock_analyzer11102026.analysis.validation.ValidationJobService(
+                jobs, resolver, patterns, bias, backtests, store, regimeAnalyzer,
+                data.getBenchmarks(), ingestor, json, clock, workers);
+    }
+
+    @Bean
     PaperPositionStore paperPositionStore(JdbcTemplate jdbc) {
         return new PaperPositionStore(jdbc);
     }

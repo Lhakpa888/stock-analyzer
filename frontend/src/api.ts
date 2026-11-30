@@ -307,6 +307,30 @@ export const api = {
     get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),
   biasValidation: (symbols?: string, limit?: number, benchmark?: string) =>
     get<BiasReport>(`/api/v1/validation/bias${params({ symbols, limit, benchmark })}`),
+  validationCoverage: (universe?: string, minBars?: number) =>
+    get<UniverseResolution>(`/api/v1/validation/coverage${params({ universe, minBars })}`),
+  launchValidationJob: async (body: JobLaunch) => {
+    const r = await fetch('/api/v1/validation/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json() as Promise<ValidationJobView>;
+  },
+  validationJobs: () => get<ValidationJobView[]>('/api/v1/validation/jobs'),
+  validationJob: (id: number) => get<ValidationJobView>(`/api/v1/validation/jobs/${id}`),
+  validationJobResult: async (id: number) => {
+    const r = await fetch(`/api/v1/validation/jobs/${id}/result`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json();
+  },
+  resumeValidationJob: async (id: number) => {
+    const r = await fetch(`/api/v1/validation/jobs/${id}/resume`, { method: 'POST' });
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+    return r.json() as Promise<ValidationJobView>;
+  },
   backtest: async (strategy: string, symbols: string[]) => {
     const r = await fetch('/api/v1/backtests', {
       method: 'POST',
@@ -337,31 +361,65 @@ export interface CandleResponse { ticker: string; candles: Candle[]; analysis: C
 
 // --- historical signal validation (GET /api/v1/validation/*) ---
 export interface ForwardStats {
-  n: number; meanPct: number | null; medianPct: number | null; pctPositive: number | null;
-  meanMaePct: number | null; worstMaePct: number | null;
+  n: number; clusters: number; meanPct: number | null; medianPct: number | null;
+  pctPositive: number | null; meanMaePct: number | null; worstMaePct: number | null;
   meanBenchPct: number | null; excessPct: number | null;
+  ci95LoPct: number | null; ci95HiPct: number | null;
 }
 export interface PatternSplit {
   dimension: string; bucket: string; windows: Record<string, ForwardStats>;
 }
 export interface PatternResult {
-  pattern: string; direction: string; events: number;
-  windows: Record<string, ForwardStats>; splits: PatternSplit[];
+  pattern: string; direction: string; events: number; clusters: number;
+  windows: Record<string, ForwardStats>;
+  dnWindows: Record<string, ForwardStats>;
+  dev: Record<string, ForwardStats>; oos: Record<string, ForwardStats>;
+  splits: PatternSplit[]; evidence: string; qValue: number | null;
+}
+export interface UniverseCoverage {
+  totalSymbols: number; withData: number; sufficientLookback: number; excluded: number;
+  exclusionReasons: string[]; dataFrom: string | null; dataTo: string | null;
+}
+export interface UniverseResolution {
+  universe: string; coverage: UniverseCoverage;
+  eligible: string[]; exclusions: Record<string, string>;
 }
 export interface PatternStudyReport {
   symbolsScanned: number; symbolsWithEvents: number; totalEvents: number;
-  from: string; to: string;
+  coverage: UniverseCoverage | null;
+  from: string; to: string; devCutoff: string | null;
   baselineWindows: Record<string, ForwardStats>;
+  matchedBaseline: Record<string, Record<string, ForwardStats>>;
   patterns: PatternResult[];
+  failedSymbols: Record<string, string>;
   limitations: string[];
 }
 export interface BucketStats {
   range: string; observations: number;
   dev: Record<string, ForwardStats>; oos: Record<string, ForwardStats>;
 }
+export interface AblationRow {
+  model: string; horizon: number;
+  devN: number; rhoDev: number | null; oosN: number; rhoOos: number | null;
+}
 export interface BiasReport {
   symbolsScanned: number; observations: number; oosObservations: number;
   from: string; to: string; oosBoundary: string | null;
   buckets: BucketStats[]; benchmark: string | null;
+  calibration: AblationRow[];
+  coverage: UniverseCoverage | null;
+  failedSymbols: Record<string, string>;
   verdict: string; limitations: string[];
+}
+export interface ValidationJobView {
+  id: number; kind: string; universe: string; status: string;
+  totalSymbols: number; doneSymbols: number; failedSymbols: number; skippedSymbols: number;
+  createdAt: string; startedAt: string | null; finishedAt: string | null;
+  symbolStatus: Record<string, number>; error: string | null;
+}
+export interface JobLaunch {
+  kind?: string; universe?: string; symbols?: string[];
+  from?: string; to?: string; benchmark?: string; devCutoff?: string;
+  strategy?: string; costBps?: number; slippageBps?: number;
+  sizing?: string; riskPct?: number; oosFrom?: string; ingest?: boolean;
 }

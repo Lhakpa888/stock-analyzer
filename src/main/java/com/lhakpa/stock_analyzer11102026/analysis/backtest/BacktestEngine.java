@@ -9,54 +9,83 @@ import java.util.List;
  * Deterministic single-position backtest over stored daily bars.
  * Signals evaluate on a bar's close and execute at the next bar's open (no lookahead).
  * Stops execute intra-bar from the entry bar onward; a gap through the stop fills at the open (conservative).
- * Sizing is all-in equity; commissions and dividends are not modeled. Buy-hold over the evaluated window is reported
- * for comparison. Historical simulation only — not a prediction.
+ * Commissions (costBps) and slippage (slippageBps) are modeled on every fill; equity is tracked as
+ * cash + shares. Buy-hold over the evaluated window is reported for comparison.
+ * Historical simulation only — not a prediction.
  */
 public class BacktestEngine {
+
+    /** Position sizing policy. */
+    public enum Sizing {
+        /** Legacy behavior: entire equity into every position. */
+        ALL_IN,
+        /** Risk {@code riskPct} of equity to the entry stop distance; position value capped at equity. */
+        RISK_BASED
+    }
 
     public BacktestResult run(String symbol, List<PriceBar> bars, BacktestStrategy strategy) {
         return run(symbol, bars, strategy, 0);
     }
 
-    /**
-     * {@code costBps} = round-trip cost in basis points per side, applied multiplicatively at each
-     * entry and exit fill (e.g. 5 = 5bp per side, 10bp round trip). The daily equity curve is
-     * retained to compute Sharpe and CAGR.
-     */
+    /** Legacy signature: cost only, all-in sizing, no slippage. */
     public BacktestResult run(String symbol, List<PriceBar> bars, BacktestStrategy strategy, double costBps) {
+        return run(symbol, bars, strategy, costBps, 0, Sizing.ALL_IN, 0);
+    }
+
+    /**
+     * @param costBps     commission per side in basis points (multiplicative)
+     * @param slippageBps adverse fill-price slippage per side in basis points
+     * @param sizing      ALL_IN or RISK_BASED
+     * @param riskPct     fraction of equity risked per trade when RISK_BASED (e.g. 0.01 = 1%)
+     */
+    public BacktestResult run(String symbol, List<PriceBar> bars, BacktestStrategy strategy,
+                              double costBps, double slippageBps, Sizing sizing, double riskPct) {
         double costFactor = 1 - costBps / 10_000.0;
+        double slipIn = 1 + slippageBps / 10_000.0;   // buys fill worse
+        double slipOut = 1 - slippageBps / 10_000.0;  // sells fill worse
         List<BacktestResult.Trade> trades = new ArrayList<>();
         List<Double> equityCurve = new ArrayList<>();
         List<String> notes = new ArrayList<>(List.of(
                 "Signals on close, fills at next open; gaps through stops fill at the open",
-                "All-in position sizing; no commissions, dividends or slippage model",
+                sizing == Sizing.RISK_BASED
+                        ? "Risk-based sizing: " + (riskPct * 100) + "% of equity risked to stop distance, capped at equity"
+                        : "All-in position sizing",
+                "Costs: " + costBps + "bps/side commission + " + slippageBps + "bps/side slippage; no dividends",
                 "Buy-hold baseline runs from the first evaluated bar close to the last close"));
 
         int warmup = Math.min(Math.max(strategy.warmupBars(), 1), Math.max(bars.size() - 1, 1));
         if (bars.size() <= warmup) {
             notes.add("Insufficient history for the strategy warm-up; no signals evaluated");
-            return build(symbol, strategy, bars, trades, 0, 0, notes, 0, List.of(), 0, costBps);
+            return build(symbol, strategy, bars, trades, 0, 0, 0, notes, 0, List.of(), 0,
+                    costBps, slippageBps, sizing);
         }
 
+        double cash = 1.0;              // normalized starting equity
+        double shares = 0;
         double equity = 1.0;
         double peak = 1.0;
         double maxDd = 0;
+        int inDays = 0, evalDays = 0;
         BacktestStrategy.Position pos = null;
-        double shares = 0;
 
         for (int i = warmup; i < bars.size(); i++) {
             PriceBar cur = bars.get(i);
+            evalDays++;
             if (pos != null) {
+                inDays++;
                 if (cur.low() <= pos.stop()) { // intra-bar stop; gap fills at the open
-                    double fill = Math.min(pos.stop(), cur.open());
-                    equity = record(trades, pos, fill, cur, "STOP", "low touched stop " + fmt(pos.stop()), shares, costFactor);
-                    pos = null;
+                    double fill = Math.min(pos.stop(), cur.open()) * slipOut;
+                    equity = record(trades, pos, fill, cur, "STOP", "low touched stop " + fmt(pos.stop()),
+                            shares, cash, costFactor);
+                    cash = equity;
                     shares = 0;
+                    pos = null;
                     peak = Math.max(peak, equity);
                     maxDd = Math.min(maxDd, equity / peak - 1);
+                    equityCurve.add(equity);
                     continue;
                 }
-                equity = shares * cur.close(); // mark open position at close
+                equity = cash + shares * cur.close(); // mark open position at close
             }
             if (i == bars.size() - 1) {
                 break; // a signal on the last bar cannot execute
@@ -65,19 +94,30 @@ public class BacktestEngine {
             PriceBar next = bars.get(i + 1);
             if (pos == null && d.action() == BacktestStrategy.Action.ENTER) {
                 double stop = d.stopPrice() != null ? d.stopPrice() : 0;
-                equity *= costFactor; // entry commission/slippage
-                shares = equity / next.open();
-                pos = new BacktestStrategy.Position(next.open(), next.date(), i + 1, stop);
+                double fill = next.open() * slipIn;
+                double invest = equity;
+                if (sizing == Sizing.RISK_BASED && stop > 0 && fill > stop) {
+                    double riskCapital = equity * riskPct;
+                    invest = Math.min(equity, riskCapital * fill / (fill - stop));
+                }
+                cash = equity - invest;                     // uninvested cash stays idle
+                shares = (invest * costFactor) / fill;      // commission paid on invested notional
+                pos = new BacktestStrategy.Position(fill, next.date(), i + 1, stop);
+                equity = cash + shares * fill;
                 if (next.low() <= stop) { // stop hit on the entry bar itself
-                    equity = record(trades, pos, Math.min(stop, next.open()), next, "STOP",
-                            "low touched stop " + fmt(stop), shares, costFactor);
-                    pos = null;
+                    double stopFill = Math.min(stop, next.open()) * slipOut;
+                    equity = record(trades, pos, stopFill, next, "STOP", "low touched stop " + fmt(stop),
+                            shares, cash, costFactor);
+                    cash = equity;
                     shares = 0;
+                    pos = null;
                 }
             } else if (pos != null && d.action() == BacktestStrategy.Action.EXIT) {
-                equity = record(trades, pos, next.open(), next, "SIGNAL_EXIT", d.reason(), shares, costFactor);
-                pos = null;
+                double fill = next.open() * slipOut;
+                equity = record(trades, pos, fill, next, "SIGNAL_EXIT", d.reason(), shares, cash, costFactor);
+                cash = equity;
                 shares = 0;
+                pos = null;
             }
             peak = Math.max(peak, equity);
             maxDd = Math.min(maxDd, equity / peak - 1);
@@ -86,31 +126,37 @@ public class BacktestEngine {
 
         if (pos != null) {
             PriceBar last = bars.get(bars.size() - 1);
-            equity = record(trades, pos, last.close(), last, "END_OF_DATA",
-                    "series ended with an open position", shares, costFactor);
+            double fill = last.close() * slipOut;
+            equity = record(trades, pos, fill, last, "END_OF_DATA",
+                    "series ended with an open position", shares, cash, costFactor);
         }
 
         double buyHold = (bars.get(bars.size() - 1).close() / bars.get(warmup).close() - 1) * 100;
-        return build(symbol, strategy, bars, trades, (equity - 1) * 100, maxDd * 100, notes, buyHold,
-                equityCurve, warmup, costBps);
+        double exposure = evalDays == 0 ? 0 : inDays * 100.0 / evalDays;
+        return build(symbol, strategy, bars, trades, (equity - 1) * 100, maxDd * 100, exposure,
+                notes, buyHold, equityCurve, warmup, costBps, slippageBps, sizing);
     }
 
+    /** Sell {@code shares} at {@code fill}: cash returned = idle cash + proceeds minus exit commission. */
     private static double record(List<BacktestResult.Trade> trades, BacktestStrategy.Position pos, double fill,
-                                 PriceBar exitBar, String reason, String basis, double shares, double costFactor) {
+                                 PriceBar exitBar, String reason, String basis, double shares, double cash,
+                                 double costFactor) {
         double risk = pos.entryPrice() - pos.stop();
         trades.add(new BacktestResult.Trade(pos.entryDate(), pos.entryPrice(), exitBar.date(), fill, pos.stop(),
                 r2((fill / pos.entryPrice() - 1) * 100), risk <= 0 ? 0 : r2((fill - pos.entryPrice()) / risk),
                 (int) (exitBar.date().toEpochDay() - pos.entryDate().toEpochDay()), reason, basis));
-        return shares * fill * costFactor; // exit commission/slippage
+        return cash + shares * fill * costFactor;
     }
 
     private static BacktestResult build(String symbol, BacktestStrategy strategy, List<PriceBar> bars,
                                         List<BacktestResult.Trade> trades, double totalReturnPct, double maxDdPct,
-                                        List<String> notes, double buyHoldPct, List<Double> equityCurve,
-                                        int warmup, double costBps) {
+                                        double exposurePct, List<String> notes, double buyHoldPct,
+                                        List<Double> equityCurve, int warmup, double costBps,
+                                        double slippageBps, Sizing sizing) {
         int n = trades.size();
         double wins = trades.stream().filter(t -> t.returnPct() > 0).count();
         double avg = n == 0 ? 0 : trades.stream().mapToDouble(BacktestResult.Trade::returnPct).average().orElse(0);
+        double med = median(trades.stream().map(BacktestResult.Trade::returnPct).sorted().toList());
         double avgR = n == 0 ? 0 : trades.stream().mapToDouble(BacktestResult.Trade::rMultiple).average().orElse(0);
         double grossWin = trades.stream().mapToDouble(BacktestResult.Trade::returnPct).filter(v -> v > 0).sum();
         double grossLoss = -trades.stream().mapToDouble(BacktestResult.Trade::returnPct).filter(v -> v < 0).sum();
@@ -119,10 +165,19 @@ public class BacktestEngine {
         return new BacktestResult(symbol, strategy.name(),
                 bars.isEmpty() ? null : bars.get(0).date(), bars.isEmpty() ? null : bars.get(bars.size() - 1).date(),
                 bars.size(), List.copyOf(trades),
-                n == 0 ? null : r2(wins / n * 100), n == 0 ? null : r2(avg), n == 0 ? null : r2(avgR),
+                n == 0 ? null : r2(wins / n * 100), n == 0 ? null : r2(avg), n == 0 ? null : r2(med),
+                n == 0 ? null : r2(avgR),
                 r2(totalReturnPct), r2(maxDdPct),
                 grossLoss <= 0 ? null : r2(grossWin / grossLoss), r2(buyHoldPct),
-                sharpe, cagr, costBps, List.copyOf(notes));
+                sharpe, cagr, r2(exposurePct), costBps, slippageBps, sizing.name(), List.copyOf(notes));
+    }
+
+    private static double median(List<Double> sorted) {
+        if (sorted.isEmpty()) {
+            return 0;
+        }
+        int n = sorted.size();
+        return n % 2 == 1 ? sorted.get(n / 2) : (sorted.get(n / 2 - 1) + sorted.get(n / 2)) / 2;
     }
 
     /** Annualized Sharpe from the daily equity curve (sqrt-252 scaling, excess over 0%). */

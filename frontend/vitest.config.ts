@@ -7,5 +7,6 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './vitest.setup.ts',
+    exclude: ['e2e/**', 'node_modules/**'], // e2e = Playwright (npm run test:e2e), not vitest
   },
 });

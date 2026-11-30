@@ -45,7 +45,7 @@ class PatternStudyServiceTest {
 
     /** Uptrend with one planted bearish-then-bullish engulfing at index 100. */
     private List<PriceBar> seriesWithEngulfing() {
-        List<PriceBar> bars = flat(160);
+        List<PriceBar> bars = flat(180); // 63-bar max horizon: events at 100-107 need room
         // overwrite index 100-101: big bearish bar then bigger bullish bar engulfing it
         bars.set(100, new PriceBar(bars.get(100).date(), 102, 102.5, 98, 98.5, 2_000_000));
         bars.set(101, new PriceBar(bars.get(101).date(), 98, 105, 97.5, 104.5, 3_000_000));
@@ -86,7 +86,7 @@ class PatternStudyServiceTest {
     @Test
     void excludesEventsWithoutCompleteForwardWindow() {
         List<PriceBar> bars = seriesWithEngulfing();
-        // plant engulfing at the very end — no 21-session forward window exists
+        // plant engulfing at the very end — no 63-session forward window exists
         int n = bars.size();
         bars.set(n - 2, new PriceBar(bars.get(n - 2).date(), 102, 102.5, 98, 98.5, 2_000_000));
         bars.set(n - 1, new PriceBar(bars.get(n - 1).date(), 98, 105, 97.5, 104.5, 3_000_000));
@@ -103,6 +103,7 @@ class PatternStudyServiceTest {
         var rep = svc.study(List.of("AAA"), LocalDate.of(2020, 1, 1), LocalDate.of(2030, 1, 1), null);
         ForwardStats base = rep.baselineWindows().get("21");
         assertNotNull(base);
-        assertTrue(base.n() > 50, "baseline should aggregate many non-event bars");
+        assertTrue(base.n() >= 5, "baseline is stride-sampled (every 5th non-event bar) — "
+                + "expect ~10 obs for a 180-bar series, got " + base.n());
     }
 }
