@@ -114,4 +114,28 @@ class IngestionRunnerTest {
         assertThatThrownBy(() -> r.trigger(List.of())).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("LIVE");
     }
+
+    @Test
+    void afterRunHookFiresOnlyAfterASuccessfulRun() {
+        List<String> calls = new ArrayList<>();
+        IngestionRunner ok = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run,
+                null, () -> calls.add("checked"));
+        ok.trigger(List.of("AAPL"));
+        assertThat(calls).containsExactly("checked");
+
+        IngestionRunner failing = new IngestionRunner(symbols -> { throw new IllegalStateException("db down"); },
+                props(List.of()), List.of("SPY"), Runnable::run, null, () -> calls.add("should not run"));
+        failing.trigger(List.of());
+        assertThat(calls).containsExactly("checked");
+    }
+
+    @Test
+    void afterRunHookFailureDoesNotMarkTheIngestionFailed() {
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run,
+                null, () -> { throw new IllegalStateException("watchlist broke"); });
+        r.trigger(List.of("AAPL"));
+        assertThat(r.status().lastError()).isNull();
+        assertThat(r.status().lastSummary().requested()).isEqualTo(1);
+        assertThat(r.status().running()).isFalse();
+    }
 }

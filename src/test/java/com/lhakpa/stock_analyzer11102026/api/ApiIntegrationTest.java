@@ -13,6 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -171,5 +172,27 @@ class ApiIntegrationTest {
     @Test
     void openApiDocsAreServed() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
+    }
+
+    @Test
+    void watchlistAddCheckAlertsAndRemove() throws Exception {
+        mvc.perform(post("/api/v1/watchlist").contentType("application/json").content("{\"symbol\":\"nvda\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.symbol").value("NVDA"))
+                .andExpect(jsonPath("$.lastState", notNullValue()));
+        mvc.perform(post("/api/v1/watchlist").contentType("application/json").content("{\"symbol\":\"NVDA\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/watchlist"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.symbol == 'NVDA')]", hasSize(1)));
+        mvc.perform(post("/api/v1/watchlist/check"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checked", greaterThanOrEqualTo(1)));
+        mvc.perform(get("/api/v1/watchlist/alerts").param("unread", "true")).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/watchlist/alerts/read-all"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.updated", notNullValue()));
+        mvc.perform(delete("/api/v1/watchlist/NVDA")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/watchlist/NVDA")).andExpect(status().isBadRequest());
     }
 }

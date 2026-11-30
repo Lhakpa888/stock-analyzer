@@ -240,8 +240,19 @@ public class AppConfig {
     }
 
     @Bean
+    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlistService(
+            JdbcTemplate jdbc, AnalysisService analysis, ScoringProperties scoring, PriceBarStore bars, Clock clock) {
+        var observer = com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService.fromAnalysis(analysis,
+                new com.lhakpa.stock_analyzer11102026.analysis.opportunity.OpportunityClassifier(scoring), bars);
+        return new com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService(
+                new com.lhakpa.stock_analyzer11102026.watchlist.WatchlistStore(jdbc), observer, clock);
+    }
+
+    /** After each successful price download, the watchlist is checked against the fresh daily bars. */
+    @Bean
     IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
-                                    PriceBarStore store, PlatformTransactionManager txManager, Clock clock) {
+                                    PriceBarStore store, PlatformTransactionManager txManager, Clock clock,
+                                    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist) {
         IngestionRunner.Ingestor ingestor = null;
         IngestionRunner.UniverseSource universe = null;
         if (data.getMode() == DataProperties.Mode.LIVE) {
@@ -257,7 +268,7 @@ public class AppConfig {
             Thread t = new Thread(r, "price-ingestion");
             t.setDaemon(true);
             return t;
-        }), universe);
+        }), universe, watchlist::check);
     }
 
     /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */

@@ -266,6 +266,21 @@ async function get<T>(path: string): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+/** JSON request that surfaces the server's ProblemDetail reason on failure; 204 → undefined. */
+async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) {
+    let detail = '';
+    try { detail = ((await r.json()) as { detail?: string })?.detail ?? ''; } catch { /* non-JSON error body */ }
+    throw new Error(detail || `${r.status} ${r.statusText}`);
+  }
+  return (r.status === 204 ? undefined : r.json()) as Promise<T>;
+}
+
 export const api = {
   radar: () => get<Radar>('/api/v1/radar'),
   scans: () => get<ScanRun[]>('/api/v1/scans'),
@@ -286,6 +301,15 @@ export const api = {
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
     return r.json() as Promise<{ accepted: boolean; reason?: string; symbols?: string[] }>;
   },
+  watchlist: () => get<WatchlistItem[]>('/api/v1/watchlist'),
+  addToWatchlist: (symbol: string) => send<WatchlistItem>('/api/v1/watchlist', 'POST', { symbol }),
+  removeFromWatchlist: (symbol: string) =>
+    send<void>(`/api/v1/watchlist/${encodeURIComponent(symbol)}`, 'DELETE'),
+  checkWatchlist: () => send<WatchlistCheck>('/api/v1/watchlist/check', 'POST'),
+  watchlistAlerts: (unreadOnly = false) =>
+    get<WatchlistAlert[]>(`/api/v1/watchlist/alerts${unreadOnly ? '?unread=true' : ''}`),
+  markAlertRead: (id: number) => send<void>(`/api/v1/watchlist/alerts/${id}/read`, 'POST'),
+  markAllAlertsRead: () => send<{ updated: number }>('/api/v1/watchlist/alerts/read-all', 'POST'),
   paperPositions: () => get<PaperPosition[]>('/api/v1/paper/positions'),
   openPaperPosition: async (symbol: string, shares: number) => {
     const r = await fetch('/api/v1/paper/positions', {
@@ -424,3 +448,15 @@ export interface JobLaunch {
   strategy?: string; costBps?: number; slippageBps?: number;
   sizing?: string; riskPct?: number; oosFrom?: string; ingest?: boolean;
 }
+
+// --- watchlist (/api/v1/watchlist) ---
+export interface WatchlistItem {
+  id: number; symbol: string; stopLevel: number | null; lastState: string | null; lastBreakout: boolean;
+  lastCheckedDate: string | null; lastClose: number | null; lastEntry: number | null;
+  stopHitOn: string | null; lastError: string | null; addedAt: string; checkedAt: string | null;
+}
+export interface WatchlistAlert {
+  id: number; symbol: string; type: 'BREAKOUT' | 'STOP_HIT' | 'STATE_CHANGE'; tradingDate: string;
+  message: string; createdAt: string; readAt: string | null;
+}
+export interface WatchlistCheck { checked: number; failed: number; alerts: number; }

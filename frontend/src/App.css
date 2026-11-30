@@ -21,6 +21,9 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .tab { background: none; border: none; color: var(--muted); padding: 6px 14px; cursor: pointer; font-size: 14px; border-radius: 6px; }
 .tab:hover { color: var(--text); }
 .tab.active { color: var(--text); background: var(--panel); font-weight: 600; }
+.count-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--bg); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+tr.unread td { font-weight: 600; }
+tr.unread td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
 .panel h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
@@ -47,7 +50,7 @@ tr.clickable:hover td { background: #1c2129; }
 .badge.pass, .badge.STRONG, .badge.FAVORABLE, .badge.READY_FOR_REVIEW, .badge.BULLISH { background: #1a3a24; color: var(--pass); }
 .badge.partial, .badge.ADEQUATE, .badge.UNCERTAIN, .badge.APPROACHING_ENTRY, .badge.WATCHLIST, .badge.NEUTRAL { background: #3a2f10; color: var(--partial); }
 .badge.fail, .badge.WEAK, .badge.UNFAVORABLE, .badge.INVALIDATED, .badge.FAILED, .badge.BEARISH { background: #3d1518; color: var(--fail); }
-.badge.na, .badge.INSUFFICIENT_DATA, .badge.UNKNOWN, .badge.NOT_APPLICABLE { background: #21262d; color: var(--muted); }
+.badge.na, .badge.INSUFFICIENT_DATA, .badge.UNKNOWN, .badge.NOT_APPLICABLE, .badge.BELOW_FLOOR { background: #21262d; color: var(--muted); }
 
 button.action { background: var(--accent); color: #0d1117; border: none; border-radius: 6px; padding: 7px 16px; font-size: 13px; font-weight: 600; cursor: pointer; }
 button.action:disabled { opacity: 0.5; cursor: default; }

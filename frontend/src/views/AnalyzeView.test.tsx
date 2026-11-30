@@ -84,6 +84,17 @@ expect(screen.getAllByText(/below the long-term moving average/i).length).toBeGr
     expect(screen.getAllByText(/Technical score 5\.0 < 70/i).length).toBeGreaterThan(0);
   });
 
+  it('adds the analyzed ticker to the watchlist', async () => {
+    const fm = fetchMock(baba);
+    vi.stubGlobal('fetch', fm);
+    await analyzeBaba();
+    fireEvent.click(screen.getByRole('button', { name: 'Add to watchlist' }));
+    expect(await screen.findByText(/Added BABA to watchlist/)).toBeInTheDocument();
+    const post = (fm as unknown as ReturnType<typeof vi.fn>).mock.calls
+      .find(([url, init]) => String(url) === '/api/v1/watchlist' && init?.method === 'POST');
+    expect(JSON.parse(post![1].body)).toEqual({ symbol: 'BABA' });
+  });
+
   it('shows the API error on failure without crashing', async () => {
     vi.stubGlobal('fetch', fetchMock({ detail: 'Ticker not found' }, false, 404));
     render(<AnalyzeView />);

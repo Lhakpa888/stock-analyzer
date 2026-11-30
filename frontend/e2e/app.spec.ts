@@ -6,7 +6,7 @@ import { test, expect, type Page, type ConsoleMessage } from '@playwright/test';
  * a terminal state. Requires frontend :5173 + backend :8080 running.
  */
 
-const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 
 function watch(page: Page) {
   const consoleErrors: string[] = [];
@@ -37,7 +37,7 @@ for (const tab of TABS) {
   test(`tab: ${tab} loads without errors`, async ({ page }) => {
     const w = watch(page);
     await page.goto('/');
-    await page.getByRole('button', { name: tab, exact: true }).click();
+    await page.locator('nav').getByRole('button', { name: new RegExp(`^${tab}`) }).click();
     await expect(page.locator('main')).toBeVisible();
     await page.waitForLoadState('networkidle');
     report(w, tab);
@@ -112,4 +112,29 @@ test('no unexplained 4xx/5xx on validation job listing', async ({ page }) => {
   // HTTP watcher catches any real 4xx/5xx; UI must not render an error banner
   await expect(page.locator('.error')).toHaveCount(0);
   report(w, 'job-listing');
+});
+
+test('Watchlist: add a symbol, check now, then remove it', async ({ page, request }) => {
+  const w = watch(page);
+  const SYM = 'AMD';
+  await request.delete(`/api/v1/watchlist/${SYM}`); // leave no residue from an earlier run (400 if absent)
+  await page.goto('/');
+  await page.locator('nav').getByRole('button', { name: /^Watchlist/ }).click();
+  await page.waitForLoadState('networkidle');
+
+  await page.getByPlaceholder('SYMBOL').fill(SYM);
+  await page.locator('main').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.locator('main')).toContainText(`Added ${SYM}`, { timeout: 60_000 });
+  const panel = page.locator('.panel', { has: page.getByRole('heading', { name: 'Watchlist' }) });
+  const row = panel.locator('tr', { hasText: SYM });
+  await expect(row).toBeVisible();
+  await expect(row.locator('.badge').first()).toBeVisible(); // Radar state recorded at add time
+
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.locator('main')).toContainText(/Checked \d+ · \d+ failed/, { timeout: 120_000 });
+
+  await row.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('main')).toContainText(`Removed ${SYM}`);
+  await expect(row).toHaveCount(0);
+  report(w, 'Watchlist', /\/api\/v1\/watchlist\/AMD/); // the pre-clean DELETE may 400
 });

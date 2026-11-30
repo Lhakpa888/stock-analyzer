@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import './App.css';
 import RadarView from './views/RadarView';
 import AnalyzeView from './views/AnalyzeView';
@@ -7,13 +7,23 @@ import IngestionView from './views/IngestionView';
 import BacktestView from './views/BacktestView';
 import PaperView from './views/PaperView';
 import ValidationView from './views/ValidationView';
+import WatchlistView from './views/WatchlistView';
+import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
 
-const TABS = ['Radar', 'Analyze', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Radar');
+  const [unread, setUnread] = useState(0);
+  const refreshUnread = useCallback(() => {
+    api.watchlistAlerts(true)
+      .then((a) => setUnread(Array.isArray(a) ? a.length : 0))
+      .catch(() => { /* badge is best-effort; the Watchlist tab shows real errors */ });
+  }, []);
+  // refresh on tab switches (cheap) so alerts from a background check show up without a reload
+  useEffect(() => { refreshUnread(); }, [tab, refreshUnread]);
   return (
     <div className="app">
       <header className="header">
@@ -22,6 +32,7 @@ export default function App() {
           {TABS.map((t) => (
             <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>
               {t}
+              {t === 'Watchlist' && unread > 0 && <span className="count-badge">{unread}</span>}
             </button>
           ))}
         </nav>
@@ -30,6 +41,7 @@ export default function App() {
         <ErrorBoundary section={tab.toLowerCase()} key={tab}>
           {tab === 'Radar' && <RadarView />}
           {tab === 'Analyze' && <AnalyzeView />}
+          {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
           {tab === 'Backtest' && <BacktestView />}
           {tab === 'Paper' && <PaperView />}

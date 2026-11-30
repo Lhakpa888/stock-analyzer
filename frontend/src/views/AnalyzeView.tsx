@@ -25,9 +25,11 @@ export default function AnalyzeView() {
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [watchMsg, setWatchMsg] = useState<string | null>(null);
 
   const analyze = async () => {
     if (!ticker.trim()) return;
+    setWatchMsg(null);
     setBusy(true); setError(null); setReport(null);
     const sym = ticker.trim().toUpperCase();
     setAnalyzed(sym); // chart loads even if analysis fails
@@ -38,6 +40,15 @@ export default function AnalyzeView() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const addToWatchlist = async () => {
+    if (!report) return;
+    setError(null); setWatchMsg(null);
+    try {
+      await api.addToWatchlist(report.ticker);
+      setWatchMsg(`Added ${report.ticker} to watchlist`);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
   const h = report?.financialHealth;
@@ -53,6 +64,7 @@ export default function AnalyzeView() {
         <button className="action" onClick={analyze} disabled={busy}>{busy ? 'Analyzing…' : 'Analyze'}</button>
       </div>
       {error && <p className="error">{error}</p>}
+      {watchMsg && <p className="statusline">{watchMsg}</p>}
       {analyzed && <CandleChart ticker={analyzed} />}
       {report && (
         <>
@@ -68,6 +80,7 @@ export default function AnalyzeView() {
                 market: {report.marketRegime.regime.replace(/_/g, ' ')}
               </span>
               <span className="muted small">as of {report.asOf}</span>
+              <button className="ghost" onClick={addToWatchlist}>Add to watchlist</button>
             </div>
           </div>
           <div className="grid grid-3">

@@ -41,6 +41,7 @@ public class IngestionRunner {
     private final List<String> benchmarks;
     private final Executor executor;
     private final UniverseSource universe;
+    private final Runnable afterSuccessfulRun;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile Instant lastStartedAt;
     private volatile Instant lastFinishedAt;
@@ -54,11 +55,22 @@ public class IngestionRunner {
 
     public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
                            UniverseSource universe) {
+        this(ingestor, props, benchmarks, executor, universe, null);
+    }
+
+    /**
+     * @param afterSuccessfulRun optional work to run once a run completes without error (e.g. the
+     *                           end-of-day watchlist check); its failures are logged, never reported
+     *                           as an ingestion failure
+     */
+    public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
+                           UniverseSource universe, Runnable afterSuccessfulRun) {
         this.ingestor = ingestor;
         this.props = props;
         this.benchmarks = benchmarks;
         this.executor = executor;
         this.universe = universe;
+        this.afterSuccessfulRun = afterSuccessfulRun;
     }
 
     public boolean available() {
@@ -113,12 +125,24 @@ public class IngestionRunner {
         try {
             lastSummary = ingestor.ingestAll(symbols);
             lastError = null;
+            runAfterHook();
         } catch (RuntimeException e) {
             lastError = e.getClass().getSimpleName() + ": " + e.getMessage();
             log.error("price ingestion run failed", e);
         } finally {
             lastFinishedAt = Instant.now();
             running.set(false);
+        }
+    }
+
+    private void runAfterHook() {
+        if (afterSuccessfulRun == null) {
+            return;
+        }
+        try {
+            afterSuccessfulRun.run();
+        } catch (RuntimeException e) {
+            log.error("post-ingestion task failed", e);
         }
     }
 
