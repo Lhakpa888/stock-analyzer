@@ -98,6 +98,13 @@ class ValidationJobServiceTest {
         // no devCutoff requested → a default 70/30 cutoff is applied, never "no OOS at all"
         assertFalse(result.contains("\"devCutoff\":null"),
                 "patterns job must default a dev/OOS cutoff when none is requested");
+        // dates are ISO strings (not [y,m,d] arrays) in both the result and the saved params
+        assertTrue(result.matches("(?s).*\"devCutoff\":\"\\d{4}-\\d{2}-\\d{2}\".*"),
+                "result devCutoff must be an ISO date string");
+        assertTrue(result.matches("(?s).*\"dataFrom\":\"\\d{4}-\\d{2}-\\d{2}\".*"),
+                "coverage dates must be ISO date strings");
+        assertTrue(jobs.job(done.id()).params().matches("(?s).*\"devCutoff\":\"\\d{4}-\\d{2}-\\d{2}\".*"),
+                "params devCutoff must be an ISO date string");
         // …and it is persisted with the params so resumes/restarts reuse the same boundary
         assertFalse(jobs.job(done.id()).params().contains("\"devCutoff\":null"),
                 "resolved cutoff must be saved in job params");

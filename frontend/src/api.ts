@@ -1,4 +1,5 @@
 /** Typed client for the /api/v1 endpoints. Fields match the backend records; nullable where the backend emits null. */
+import type { ApiDate } from './format';
 
 export interface ScanRun {
   id: number | null;
@@ -378,7 +379,7 @@ export interface PatternResult {
 }
 export interface UniverseCoverage {
   totalSymbols: number; withData: number; sufficientLookback: number; excluded: number;
-  exclusionReasons: string[]; dataFrom: string | null; dataTo: string | null;
+  exclusionReasons: string[]; dataFrom: ApiDate | null; dataTo: ApiDate | null;
 }
 export interface UniverseResolution {
   universe: string; coverage: UniverseCoverage;
@@ -387,7 +388,7 @@ export interface UniverseResolution {
 export interface PatternStudyReport {
   symbolsScanned: number; symbolsWithEvents: number; totalEvents: number;
   coverage: UniverseCoverage | null;
-  from: string; to: string; devCutoff: string | null;
+  from: ApiDate; to: ApiDate; devCutoff: ApiDate | null;
   baselineWindows: Record<string, ForwardStats>;
   matchedBaseline: Record<string, Record<string, ForwardStats>>;
   patterns: PatternResult[];
@@ -404,7 +405,7 @@ export interface AblationRow {
 }
 export interface BiasReport {
   symbolsScanned: number; observations: number; oosObservations: number;
-  from: string; to: string; oosBoundary: string | null;
+  from: ApiDate; to: ApiDate; oosBoundary: ApiDate | null;
   buckets: BucketStats[]; benchmark: string | null;
   calibration: AblationRow[];
   coverage: UniverseCoverage | null;

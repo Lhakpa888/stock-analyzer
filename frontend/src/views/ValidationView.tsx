@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { formatDate } from '../format';
 import type {
   PatternStudyReport, BiasReport, ForwardStats, ValidationJobView,
   UniverseCoverage, AblationRow,
@@ -39,7 +40,7 @@ function CoverageLine({ c }: { c?: UniverseCoverage | null }) {
     <p className="small muted">
       coverage: {c.totalSymbols.toLocaleString()} in universe · {c.withData.toLocaleString()} with data ·
       {' '}{c.sufficientLookback.toLocaleString()} sufficient · {c.excluded.toLocaleString()} excluded
-      {c.dataFrom && c.dataTo ? ` · bars ${c.dataFrom}…${c.dataTo}` : ''}
+      {c.dataFrom && c.dataTo ? ` · bars ${formatDate(c.dataFrom)}…${formatDate(c.dataTo)}` : ''}
       {c.exclusionReasons.length > 0 && (
         <span title={c.exclusionReasons.join('\n')}> · <u>{c.exclusionReasons.length} exclusion reasons</u></span>
       )}
@@ -207,7 +208,7 @@ export default function ValidationView() {
           <p className="small muted">
             {pat.symbolsScanned} symbols scanned · {pat.totalEvents.toLocaleString()} events ·
             baseline 21d mean {fmt(pat.baselineWindows['21']?.meanPct)}%
-            {pat.devCutoff ? ` · OOS after ${pat.devCutoff}` : ''}
+            {pat.devCutoff ? ` · OOS after ${formatDate(pat.devCutoff)}` : ''}
           </p>
           <table>
             <thead>
@@ -284,7 +285,7 @@ export default function ValidationView() {
           <CoverageLine c={bias.coverage} />
           <p className="small muted">
             {bias.symbolsScanned} symbols · {bias.observations.toLocaleString()} reconstructions ·
-            {' '}{bias.oosObservations.toLocaleString()} out-of-sample (after {bias.oosBoundary ?? 'n/a'})
+            {' '}{bias.oosObservations.toLocaleString()} out-of-sample (after {bias.oosBoundary ? formatDate(bias.oosBoundary) : 'n/a'})
             {bias.benchmark ? ` · benchmark ${bias.benchmark}` : ''}
           </p>
           <p className="small"><b>Verdict:</b> {bias.verdict}</p>

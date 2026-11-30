@@ -1,6 +1,7 @@
 package com.lhakpa.stock_analyzer11102026.analysis.validation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestEngine;
 import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestResult;
 import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestService;
@@ -86,7 +87,9 @@ public class ValidationJobService {
         this.regimeAnalyzer = regimeAnalyzer;
         this.benchmarks = benchmarks;
         this.ingestion = ingestion;
-        this.json = json;
+        // Own copy with ISO-8601 dates ("2025-12-29"), never [y,m,d] arrays — results and params
+        // are served verbatim to the UI. Reading still accepts both forms (older stored jobs).
+        this.json = json.copy().disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         this.clock = clock;
         this.pool = Executors.newFixedThreadPool(Math.max(1, workers), r -> {
             Thread t = new Thread(r, "validation-job");
