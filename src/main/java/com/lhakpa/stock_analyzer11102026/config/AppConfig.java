@@ -261,7 +261,7 @@ public class AppConfig {
     IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
                                     PriceBarStore store, PlatformTransactionManager txManager, Clock clock,
                                     com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist,
-                                    ResilientExecutor alpacaExecutor) {
+                                    PaperTradingService paper, ResilientExecutor alpacaExecutor) {
         IngestionRunner.Ingestor ingestor = null;
         IngestionRunner.UniverseSource universe = null;
         if (data.getMode() == DataProperties.Mode.LIVE) {
@@ -277,7 +277,13 @@ public class AppConfig {
             Thread t = new Thread(r, "price-ingestion");
             t.setDaemon(true);
             return t;
-        }), universe, watchlist::check);
+        }), universe, afterIngestion(watchlist, paper));
+    }
+
+    /** After each price download: the watchlist check, then the paper exit rules; each isolated from the other. */
+    static java.util.List<Runnable> afterIngestion(com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist,
+                                         PaperTradingService paper) {
+        return java.util.List.of(watchlist::check, paper::refresh);
     }
 
     /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */

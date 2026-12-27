@@ -138,4 +138,16 @@ class IngestionRunnerTest {
         assertThat(r.status().lastSummary().requested()).isEqualTo(1);
         assertThat(r.status().running()).isFalse();
     }
+
+    @Test
+    void everyAfterRunStepRunsAndOneFailingDoesNotBlockTheOthers() {
+        List<String> calls = new ArrayList<>();
+        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run, null,
+                List.of(() -> { calls.add("watchlist"); throw new IllegalStateException("watchlist broke"); },
+                        () -> calls.add("paper exits")));
+        r.trigger(List.of("AAPL"));
+
+        assertThat(calls).containsExactly("watchlist", "paper exits");
+        assertThat(r.status().lastError()).isNull();
+    }
 }

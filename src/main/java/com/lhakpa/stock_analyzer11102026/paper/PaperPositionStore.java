@@ -62,10 +62,11 @@ public class PaperPositionStore {
         return jdbc.query("SELECT * FROM paper_position WHERE status = 'OPEN' ORDER BY created_at", this::map);
     }
 
-    public void close(long id, LocalDate exitDate, double exitPrice, String reason) {
-        jdbc.update("UPDATE paper_position SET status = 'CLOSED', exit_date = ?, exit_price = ?, exit_reason = ?, "
-                        + "closed_at = ? WHERE id = ?",
-                Date.valueOf(exitDate), exitPrice, reason, Timestamp.from(Instant.now()), id);
+    /** Closes the position only if it is still OPEN, so two exits can never both apply; false when already closed. */
+    public boolean close(long id, LocalDate exitDate, double exitPrice, String reason) {
+        return jdbc.update("UPDATE paper_position SET status = 'CLOSED', exit_date = ?, exit_price = ?, exit_reason = ?, "
+                        + "closed_at = ? WHERE id = ? AND status = 'OPEN'",
+                Date.valueOf(exitDate), exitPrice, reason, Timestamp.from(Instant.now()), id) > 0;
     }
 
     private PaperPosition map(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
