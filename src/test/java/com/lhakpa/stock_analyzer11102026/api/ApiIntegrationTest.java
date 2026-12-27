@@ -190,10 +190,21 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/v1/ingestion/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.run.available").value(false))
+                .andExpect(jsonPath("$.sec.used").value(false))
                 .andExpect(jsonPath("$.checkpoints", hasSize(0)));
         mvc.perform(get("/api/v1/stocks/AAPL/stored-bars"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void scoreboardIsServedAndEmptyWithoutLiveScans() throws Exception {
+        mvc.perform(get("/api/v1/scoreboard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.benchmark").value("SPY"))
+                .andExpect(jsonPath("$.horizons", hasSize(3)))
+                .andExpect(jsonPath("$.picks", hasSize(0)))
+                .andExpect(jsonPath("$.allPicks[0].verdict").value("TOO_EARLY_TO_TELL"));
     }
 
     @Test

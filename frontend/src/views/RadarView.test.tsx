@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import RadarView from './RadarView';
 import type { Candidate, Radar, ScanRun } from '../api';
 
@@ -52,5 +52,43 @@ describe('RadarView', () => {
     render(<RadarView />);
     expect(await screen.findByText(/No scan has run yet/)).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+});
+
+describe('RadarView Run scan', () => {
+  it('shows a friendly message on 409 and keeps the results', async () => {
+    const radar: Radar = { run: run(1, 'COMPLETED'), regime: null, candidates: [amd], latest: null };
+    globalThis.fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return { ok: false, status: 409, statusText: 'Conflict',
+          json: async () => ({ title: 'Scan already running',
+            detail: 'A scan is already running. Wait for it to finish before starting another.' }) };
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => radar };
+    }) as unknown as typeof fetch;
+    render(<RadarView />);
+    await screen.findByText('AMD');
+    fireEvent.click(screen.getByRole('button', { name: 'Run scan' }));
+    expect(await screen.findByText('A scan is already running. Wait for it to finish before starting another.'))
+      .toBeInTheDocument();
+    expect(screen.getByText('AMD')).toBeInTheDocument();
+  });
+});
+
+describe('RadarView Pick Report', () => {
+  it('opens the report from View report and goes back', async () => {
+    const radar: Radar = { run: run(1, 'COMPLETED'), regime: null, candidates: [amd], latest: null };
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/report')) {
+        return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ detail: 'No saved report for AMD in scan #1.' }) };
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => radar };
+    }) as unknown as typeof fetch;
+    render(<RadarView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View report' }));
+    expect(await screen.findByText(/Pick Report · scan #1/)).toBeInTheDocument();
+    expect(await screen.findByText('No saved report for AMD in scan #1.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Radar' }));
+    expect(await screen.findByRole('button', { name: 'View report' })).toBeInTheDocument();
   });
 });

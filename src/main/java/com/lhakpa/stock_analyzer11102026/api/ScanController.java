@@ -36,10 +36,16 @@ public class ScanController {
 
     @PostMapping("/scans")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @Operation(summary = "Trigger a manual scan (runs asynchronously; poll /scans/{id})")
+    @Operation(summary = "Trigger a manual scan (runs asynchronously; poll /scans/{id}); 409 if a scan is already running")
     public ScanRunView triggerScan() {
-        // The run row is created inside scan(); return a lightweight acknowledgement.
-        scanExecutor.submit(() -> scanService.scan("MANUAL"));
+        // Claim the single scan slot now so a second request gets 409; the run row is created inside the scan.
+        scanService.claim();
+        try {
+            scanExecutor.submit(() -> scanService.runClaimed("MANUAL"));
+        } catch (RuntimeException e) {
+            scanService.release();
+            throw e;
+        }
         return new ScanRunView(null, "RUNNING", "MANUAL", null, null, 0, 0, 0, 0, null, null, null);
     }
 
@@ -59,6 +65,17 @@ public class ScanController {
     @Operation(summary = "Ranked candidates of a scan run")
     public List<CandidateView> candidates(@PathVariable Long id) {
         return scanService.candidates(id);
+    }
+
+    @GetMapping(value = "/scans/{id}/candidates/{ticker}/report", produces = "application/json")
+    @Operation(summary = "Saved Pick Report for one candidate: what the scan saw that day (never re-analyzed)")
+    public String pickReport(@PathVariable Long id, @PathVariable String ticker) {
+        if (scanService.run(id).isEmpty()) {
+            throw new NotFoundException("Unknown scan id: " + id);
+        }
+        return scanService.pickReport(id, ticker).orElseThrow(() -> new NotFoundException(
+                "No saved report for " + ticker.toUpperCase(java.util.Locale.ROOT) + " in scan #" + id
+                        + ". Reports are saved only for scans run after the Pick Report was added; run a new scan."));
     }
 
     @GetMapping("/radar")

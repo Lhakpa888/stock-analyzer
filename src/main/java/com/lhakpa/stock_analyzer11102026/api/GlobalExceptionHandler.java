@@ -47,6 +47,11 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, "Invalid request", e.getMessage());
     }
 
+    @ExceptionHandler(com.lhakpa.stock_analyzer11102026.application.ScanService.ScanInProgressException.class)
+    ProblemDetail scanInProgress(com.lhakpa.stock_analyzer11102026.application.ScanService.ScanInProgressException e) {
+        return problem(HttpStatus.CONFLICT, "Scan already running", e.getMessage());
+    }
+
     @ExceptionHandler(ProviderUnavailableException.class)
     ProblemDetail unavailable(ProviderUnavailableException e) {
         log.warn("provider unavailable: {}", e.getMessage());

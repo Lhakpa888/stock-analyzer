@@ -131,8 +131,9 @@ public class AppConfig {
                             ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                             Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
                             com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
-                            PriceBarStore priceBarStore) {
-        ScanService service = new ScanService(analysis, universe, catalog, master, priceBarStore, scan, scoring, runs,
+                            PriceBarStore priceBarStore, JdbcTemplate jdbc) {
+        ScanService service = new ScanService(analysis, universe, catalog, master, priceBarStore,
+                new com.lhakpa.stock_analyzer11102026.application.PickReportStore(jdbc), scan, scoring, runs,
                 candidates, clock, data.getMode().name());
         service.failInterruptedRuns();
         return service;
@@ -163,6 +164,20 @@ public class AppConfig {
     @Bean
     PriceBarStore priceBarStore(JdbcTemplate jdbc) {
         return new PriceBarStore(jdbc);
+    }
+
+    /**
+     * Scores past Radar picks. It also has default price downloads fetch Radar tickers from the last 90 days, so
+     * the scoreboard keeps getting their prices; the scan's universe is unchanged.
+     */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService scoreboardService(JdbcTemplate jdbc,
+            PriceBarStore bars, DataProperties data, Clock clock, IngestionRunner ingestionRunner) {
+        var service = new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService(
+                new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardStore(jdbc), bars,
+                data.getBenchmarks().isEmpty() ? "SPY" : data.getBenchmarks().get(0), clock);
+        ingestionRunner.alsoDownload(service::recentTickers);
+        return service;
     }
 
     @Bean

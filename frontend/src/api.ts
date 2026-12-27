@@ -13,6 +13,10 @@ export interface ScanRun {
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Analyzed stocks that lacked enough data, and the most common reason. Missing on older servers. */
+  insufficientDataCount?: number;
+  insufficientDataTopReason?: string | null;
+  insufficientDataTopCount?: number;
 }
 
 export interface Candidate {
@@ -162,7 +166,12 @@ export interface AnalysisReport {
   forecast: DirectionalBias | null;
   strengths: string[];
   weaknesses: string[];
+  /** Inputs whose source failed or had no figure today. */
   unavailableMetrics: string[];
+  /** Inputs the app has no source for at all. Missing on older saved reports. */
+  noSourceMetrics?: string[];
+  /** Why the stock is "Insufficient data", or null. */
+  dataGap?: DataGap | null;
   dataWarnings: string[];
   explanation: {
     summary: string;
@@ -193,6 +202,17 @@ export interface MarketBreadth {
   notes: string[];
 }
 
+export interface DataGap { cause: string; message: string; }
+
+/** The SEC data check: "set"/"not set" only, never the SEC_USER_AGENT value. */
+export interface SecCheck {
+  used: boolean;
+  userAgent?: 'set' | 'not set';
+  lastSuccessAt?: string | null;
+  lastError?: string | null;
+  lastErrorAt?: string | null;
+}
+
 export interface IngestionStatus {
   run: {
     available: boolean;
@@ -219,6 +239,7 @@ export interface IngestionStatus {
     lastAttemptAt: string | null;
     lastError: string | null;
   }[];
+  sec?: SecCheck;
 }
 
 export interface BacktestTrade {
@@ -363,10 +384,17 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
 export const api = {
   radar: () => get<Radar>('/api/v1/radar'),
   scans: () => get<ScanRun[]>('/api/v1/scans'),
-  triggerScan: async () => {
-    const r = await fetch('/api/v1/scans', { method: 'POST' });
-    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-    return r.json() as Promise<ScanRun>;
+  /** 409 when a scan is already running; the error carries the server's message. */
+  triggerScan: () => send<ScanRun>('/api/v1/scans', 'POST'),
+  pickReport: async (runId: number, ticker: string): Promise<PickReportResult> => {
+    const r = await fetch(`/api/v1/scans/${runId}/candidates/${encodeURIComponent(ticker)}/report`);
+    let body: unknown = null;
+    try { body = await r.json(); } catch { /* non-JSON error body */ }
+    if (r.status === 404) {
+      return { status: 'missing', message: (body as { detail?: string } | null)?.detail ?? 'No saved report for this pick.' };
+    }
+    if (!r.ok) throw new Error((body as { detail?: string } | null)?.detail || `${r.status} ${r.statusText}`);
+    return { status: 'ok', data: body as PickReport };
   },
   analysis: (ticker: string) =>
     get<AnalysisReport>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/analysis`),
@@ -375,6 +403,9 @@ export const api = {
   regime: () => get<MarketRegime>('/api/v1/market/regime'),
   breadth: () => get<MarketBreadth>('/api/v1/market/breadth'),
   ingestionStatus: () => get<IngestionStatus>('/api/v1/ingestion/status'),
+  scoreboard: () => send<Scoreboard>('/api/v1/scoreboard', 'GET'),
+  scan: (id: number) => get<ScanRun>(`/api/v1/scans/${id}`),
+  scanCandidates: (id: number) => get<Candidate[]>(`/api/v1/scans/${id}/candidates`),
   triggerIngestion: async (symbols?: string) => {
     const q = symbols ? `?symbols=${encodeURIComponent(symbols)}` : '';
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
@@ -454,6 +485,30 @@ export interface CandleAnalysis {
 }
 export interface CandleResponse { ticker: string; candles: Candle[]; analysis: CandleAnalysis | null; }
 
+// --- Pick Report (GET /api/v1/scans/{id}/candidates/{ticker}/report): what the scan saw that day ---
+export interface PickReport {
+  scanRunId: number;
+  ticker: string;
+  scanDate: string;
+  report: AnalysisReport & {
+    technical: { lastClose: number | null; high52w: number | null; low52w: number | null };
+  };
+  /** Last ~300 daily bars the scan analyzed; the moving averages are aligned index-by-index with them. */
+  bars: Candle[];
+  maShortPeriod: number;
+  maMidPeriod: number;
+  maLongPeriod: number;
+  smaShort: (number | null)[];
+  smaMid: (number | null)[];
+  smaLong: (number | null)[];
+  benchmarkSymbol: string | null;
+  benchmark: { date: string; close: number | null }[];
+  quarters: { periodEnd: string; filed: string | null; eps: number | null; revenue: number | null }[];
+}
+
+/** `missing` = the scan ran before reports were saved (HTTP 404, with the server's message). */
+export type PickReportResult = { status: 'ok'; data: PickReport } | { status: 'missing'; message: string };
+
 // --- historical signal validation (GET /api/v1/validation/*) ---
 export interface ForwardStats {
   n: number; clusters: number; meanPct: number | null; medianPct: number | null;
@@ -530,3 +585,57 @@ export interface WatchlistAlert {
   message: string; createdAt: string; readAt: string | null;
 }
 export interface WatchlistCheck { checked: number; failed: number; alerts: number; }
+
+// --- Pick Scoreboard (GET /api/v1/scoreboard): how past LIVE Radar picks did against the benchmark ---
+/** Percent values; aggregates are null below minSample (verdict TOO_EARLY_TO_TELL). */
+export interface HorizonStats {
+  horizon: number;
+  scored: number;
+  pending: number;
+  missing: number;
+  repeats: number;
+  avgReturnPct: number | null;
+  medianReturnPct: number | null;
+  avgBenchmarkReturnPct: number | null;
+  avgExcessPct: number | null;
+  excessCi95LoPct: number | null;
+  excessCi95HiPct: number | null;
+  pctBeatBenchmark: number | null;
+  verdict: string;
+}
+export interface ScoreboardOutcome {
+  horizon: number;
+  status: 'SCORED' | 'PENDING' | 'MISSING' | 'REPEAT';
+  entryDate: string | null;
+  exitDate: string | null;
+  entryPrice: number | null;
+  exitPrice: number | null;
+  returnPct: number | null;
+  benchmarkReturnPct: number | null;
+  excessPct: number | null;
+}
+export interface ScoreboardPick {
+  scanRunId: number;
+  ticker: string;
+  asOf: string;
+  state: string;
+  canSlimScore: number;
+  regime: string;
+  qualified: boolean;
+  hasReport: boolean;
+  outcomes: ScoreboardOutcome[];
+}
+export interface ScoreboardGroup { name: string; stats: HorizonStats[]; }
+export interface Scoreboard {
+  benchmark: string;
+  dataThrough: string | null;
+  horizons: number[];
+  minSample: number;
+  allPicks: HorizonStats[];
+  didNotQualify: HorizonStats[];
+  byState: ScoreboardGroup[];
+  byCanSlimBand: ScoreboardGroup[];
+  byRegime: ScoreboardGroup[];
+  picks: ScoreboardPick[];
+  notes: string[];
+}

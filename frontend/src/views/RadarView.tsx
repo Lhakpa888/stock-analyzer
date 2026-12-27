@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Radar, type Candidate } from '../api';
+import PickReportView from './PickReportView';
 
 function fmt(n: number | null, d = 2) {
   return n == null ? '—' : n.toFixed(d);
@@ -9,6 +10,8 @@ export default function RadarView() {
   const [radar, setRadar] = useState<Radar | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [report, setReport] = useState<{ focus: string | null } | null>(null);
   const [selected, setSelected] = useState<Candidate | null>(null);
 
   const load = () => api.radar()
@@ -29,11 +32,13 @@ export default function RadarView() {
 
   const trigger = async () => {
     setBusy(true);
+    setScanMessage(null);
     try {
       await api.triggerScan();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // e.g. 409 "A scan is already running…": tell the user, keep the results on screen
+      setScanMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -44,8 +49,13 @@ export default function RadarView() {
 
   const run = radar.run;
   const latest = radar.latest;
+  if (report && run) {
+    return <PickReportView run={run} regime={radar.regime} candidates={radar.candidates}
+      focus={report.focus} onClose={() => setReport(null)} />;
+  }
   return (
     <>
+      {scanMessage && <p className="panel small" role="note">{scanMessage}</p>}
       {latest?.status === 'RUNNING' && (
         <p className="panel small" role="status">
           Scan in progress (run #{latest.id}{latest.startedAt ? `, started ${latest.startedAt.slice(0, 16).replace('T', ' ')}` : ''}).
@@ -81,8 +91,20 @@ export default function RadarView() {
         </div>
       </div>
 
+      {run && (run.insufficientDataCount ?? 0) > 0 && (
+        <p className="panel small" role="status">
+          {run.insufficientDataCount} of {run.universeSize} scanned stocks lacked enough data.
+          {run.insufficientDataTopReason
+            ? ` Most common reason (${run.insufficientDataTopCount} ${run.insufficientDataTopCount === 1 ? 'stock' : 'stocks'}): ${run.insufficientDataTopReason}.`
+            : ''}
+        </p>
+      )}
+
       <div className="panel">
-        <h2>Candidates</h2>
+        <div className="section-row">
+          <h2>Candidates</h2>
+          {run && <button className="ghost" onClick={() => setReport({ focus: null })}>View report</button>}
+        </div>
         {radar.candidates.length === 0 && (
           <p className="muted small">
             {run ? 'No candidates in the latest completed run.'
@@ -106,7 +128,10 @@ export default function RadarView() {
                   <td><strong>{c.ticker}</strong></td>
                   <td className="muted">{c.companyName}</td>
                   <td><span className={`badge ${c.state}`}>{c.state.replace(/_/g, ' ')}</span>
-                    <span className="muted small">{c.assetType ? ` · ${c.assetType}` : ''}</span></td>
+                    <span className="muted small">{c.assetType ? ` · ${c.assetType}` : ''}</span>
+                    {c.state === 'INSUFFICIENT_DATA' && c.reasons[0] && (
+                      <div className="small muted">{c.reasons[0]}</div>
+                    )}</td>
                   <td className="num">{c.canSlimScore.toFixed(0)}</td>
                   <td className="num">{c.technicalScore.toFixed(0)}</td>
                   <td className="num">{c.institutionalScore.toFixed(0)}</td>
@@ -126,6 +151,8 @@ export default function RadarView() {
           <h2>
             {selected.ticker} — {selected.companyName}
             <button className="ghost" style={{ float: 'right' }} onClick={() => setSelected(null)}>Close</button>
+            <button className="ghost" style={{ float: 'right', marginRight: 8 }}
+              onClick={() => setReport({ focus: selected.ticker })}>View in report</button>
           </h2>
           <ul className="evidence">
             {selected.reasons.map((r, i) => <li key={i}>• {r}</li>)}
