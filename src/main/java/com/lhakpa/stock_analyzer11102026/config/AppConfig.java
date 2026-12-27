@@ -252,11 +252,24 @@ public class AppConfig {
                 new com.lhakpa.stock_analyzer11102026.watchlist.WatchlistStore(jdbc), observer, clock);
     }
 
-    /** After each successful price download, the watchlist is checked against the fresh daily bars. */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService scoreboardService(JdbcTemplate jdbc,
+            PriceBarStore bars, DataProperties data, Clock clock) {
+        return new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService(
+                new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardStore(jdbc), bars,
+                data.getBenchmarks().isEmpty() ? "SPY" : data.getBenchmarks().get(0), clock);
+    }
+
+    /**
+     * After each successful price download, the watchlist is checked against the fresh daily bars. Default runs
+     * also download recent Radar tickers so the scoreboard keeps their prices; the scan's universe is unchanged.
+     */
     @Bean
     IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
                                     PriceBarStore store, PlatformTransactionManager txManager, Clock clock,
-                                    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist) {
+                                    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist,
+                                    com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService
+                                            scoreboard) {
         IngestionRunner.Ingestor ingestor = null;
         IngestionRunner.UniverseSource universe = null;
         if (data.getMode() == DataProperties.Mode.LIVE) {
@@ -268,11 +281,14 @@ public class AppConfig {
                         ingestion.getUniverseSize(), 200))::tickers;
             }
         }
-        return new IngestionRunner(ingestor, ingestion, data.getBenchmarks(), Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "price-ingestion");
-            t.setDaemon(true);
-            return t;
-        }), universe, watchlist::check);
+        IngestionRunner runner = new IngestionRunner(ingestor, ingestion, data.getBenchmarks(),
+                Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "price-ingestion");
+                    t.setDaemon(true);
+                    return t;
+                }), universe, watchlist::check);
+        runner.alsoDownload(scoreboard::recentTickers);
+        return runner;
     }
 
     /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */

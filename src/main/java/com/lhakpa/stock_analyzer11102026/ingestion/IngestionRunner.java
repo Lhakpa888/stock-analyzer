@@ -48,6 +48,7 @@ public class IngestionRunner {
     private volatile RunSummary lastSummary;
     private volatile String lastError;
     private volatile String universeError;
+    private volatile UniverseSource extra;
 
     public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor) {
         this(ingestor, props, benchmarks, executor, null);
@@ -106,6 +107,14 @@ public class IngestionRunner {
         return true;
     }
 
+    /**
+     * Extra symbols for default runs that do not change the scan's universe, such as recent Radar picks, so the
+     * scoreboard keeps getting their prices. Their failure is logged and the run goes on without them.
+     */
+    public void alsoDownload(UniverseSource extra) {
+        this.extra = extra;
+    }
+
     private List<String> resolveDefaults() {
         LinkedHashSet<String> out = new LinkedHashSet<>(defaultSymbols());
         universeError = null;
@@ -115,6 +124,14 @@ public class IngestionRunner {
             } catch (RuntimeException e) {
                 universeError = e.getClass().getSimpleName() + ": " + e.getMessage();
                 log.warn("ingestion universe unavailable, continuing with defaults: {}", universeError);
+            }
+        }
+        UniverseSource more = extra;
+        if (more != null) {
+            try {
+                more.symbols().forEach(s -> out.add(normalize(s)));
+            } catch (RuntimeException e) {
+                log.warn("recent Radar picks unavailable for ingestion, continuing without them: {}", e.getMessage());
             }
         }
         out.remove("");
