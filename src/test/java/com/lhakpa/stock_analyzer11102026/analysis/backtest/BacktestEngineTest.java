@@ -128,4 +128,64 @@ class BacktestEngineTest {
         assertThat(r.trades().get(0).exitReason()).isEqualTo("END_OF_DATA");
         assertThat(r.buyHoldReturnPct()).isGreaterThan(0);
     }
+
+    /** Enters once on the first evaluated bar with a fixed stop, then holds. */
+    static BacktestStrategy enterOnceWithStop(double stop) {
+        return new BacktestStrategy() {
+            @Override
+            public String name() {
+                return "enter_once";
+            }
+
+            @Override
+            public int warmupBars() {
+                return 1;
+            }
+
+            @Override
+            public Decision onBar(List<PriceBar> history, Position position) {
+                return position == null && history.size() == 2 ? Decision.enter(stop, "test") : Decision.hold();
+            }
+        };
+    }
+
+    @Test
+    void riskBasedEntryThatGapsBelowTheStopIsSkippedNotSizedAllIn() {
+        List<PriceBar> bars = new ArrayList<>(flat(2));
+        bars.add(bar(bars, 90, 91, 89, 90, 1_000_000));   // next open 90 gaps below the 95 stop
+        bars.add(bar(bars, 90, 91, 89, 90, 1_000_000));
+
+        BacktestResult r = engine.run("TST", bars, enterOnceWithStop(95), 5, 0,
+                BacktestEngine.Sizing.RISK_BASED, 0.01);
+
+        assertThat(r.trades()).isEmpty();
+        assertThat(r.totalReturnPct()).isCloseTo(0, within(1e-9));
+    }
+
+    @Test
+    void tradeReturnsAreNetOfCommission() {
+        List<PriceBar> bars = new ArrayList<>(flat(3)); // enter at 100, END_OF_DATA at 100
+        BacktestResult r = engine.run("TST", bars, enterOnceWithStop(50), 50, 0,
+                BacktestEngine.Sizing.ALL_IN, 0);
+
+        assertThat(r.trades()).hasSize(1);
+        // flat price, 50 bps per side: the round trip loses about 1%, which total return already shows
+        assertThat(r.trades().get(0).returnPct()).isCloseTo(r.totalReturnPct(), within(0.01));
+        assertThat(r.trades().get(0).returnPct()).isNegative();
+        assertThat(r.winRatePct()).isZero();
+    }
+
+    @Test
+    void equityCurveIncludesTheLastBarSoCagrMatchesTotalReturn() {
+        List<PriceBar> bars = new ArrayList<>(flat(3)); // buy-hold enters at the open of bar 2 (100)
+        for (int i = 0; i < 300; i++) { // then 300 bars at 110
+            bars.add(bar(bars, 110, 110.5, 109.5, 110, 1_000_000));
+        }
+        bars.add(bar(bars, 110, 120.5, 109.5, 120, 1_000_000)); // the last bar moves equity
+        BacktestResult r = engine.run("TST", bars, new BuyHoldStrategy());
+
+        int days = bars.size() - Math.max(new BuyHoldStrategy().warmupBars(), 1);
+        double expectedCagr = (Math.pow(1 + r.totalReturnPct() / 100, 252.0 / days) - 1) * 100;
+        assertThat(r.cagrPct()).isCloseTo(expectedCagr, within(0.01));
+    }
 }

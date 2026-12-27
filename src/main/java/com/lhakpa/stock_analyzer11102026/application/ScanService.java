@@ -148,11 +148,36 @@ public class ScanService {
         return runs.save(run);
     }
 
-    /** Latest completed-or-running run with its candidates, or null when no scan has ever run. */
+    /**
+     * Newest completed run with its candidates, plus the newest run when it is still RUNNING or FAILED and
+     * newer than that, so a scan in progress never empties the radar. Empty only when no scan has ever run.
+     */
     public Optional<RadarResponse> latestRadar() {
-        return runs.findTopByOrderByStartedAtDesc().map(run -> new RadarResponse(ScanRunView.from(run),
-                analysis.marketRegime(), candidates.findByScanRunIdOrderByRankAsc(run.getId()).stream()
-                        .map(this::enrich).toList()));
+        Optional<ScanRunEntity> newest = runs.findTopByOrderByStartedAtDesc();
+        if (newest.isEmpty()) {
+            return Optional.empty();
+        }
+        ScanRunEntity completed = runs.findTopByStatusOrderByStartedAtDesc(
+                ScanRunEntity.Status.COMPLETED.name()).orElse(null);
+        ScanRunEntity top = newest.get();
+        ScanRunView latest = completed != null && top.getId().equals(completed.getId()) ? null : ScanRunView.from(top);
+        List<CandidateView> found = completed == null ? List.of()
+                : candidates.findByScanRunIdOrderByRankAsc(completed.getId()).stream().map(this::enrich).toList();
+        return Optional.of(new RadarResponse(completed == null ? null : ScanRunView.from(completed),
+                analysis.marketRegime(), found, latest));
+    }
+
+    /** Startup cleanup: a RUNNING row at boot belongs to a scan the previous process never finished. */
+    public int failInterruptedRuns() {
+        List<ScanRunEntity> stale = runs.findByStatus(ScanRunEntity.Status.RUNNING.name());
+        if (stale.isEmpty()) {
+            return 0;
+        }
+        Instant now = clock.instant();
+        stale.forEach(r -> r.fail("Interrupted by restart", now));
+        runs.saveAll(stale);
+        log.warn("Marked {} interrupted scan run(s) FAILED on startup", stale.size());
+        return stale.size();
     }
 
     public Optional<ScanRunView> run(Long id) {
@@ -232,6 +257,12 @@ public class ScanService {
                 e.getBestRiskReward(), e.getSetupPattern(), e.getReasons(), e.getCreatedAt());
     }
 
-    public record RadarResponse(ScanRunView run, MarketRegimeResult regime, List<CandidateView> candidates) {
+    /**
+     * {@code run} is the newest COMPLETED run (null before any has completed) and {@code candidates} are its
+     * results. {@code latest} is the newest run when it is RUNNING or FAILED and newer than {@code run}, so the
+     * screen can show progress or the error above the older results; null otherwise.
+     */
+    public record RadarResponse(ScanRunView run, MarketRegimeResult regime, List<CandidateView> candidates,
+                                ScanRunView latest) {
     }
 }

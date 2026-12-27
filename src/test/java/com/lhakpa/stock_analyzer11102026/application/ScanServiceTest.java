@@ -193,6 +193,104 @@ class ScanServiceTest {
         assertThat(service(universe(List.of("AAPL")), defaultScan()).latestRadar()).isEmpty();
     }
 
+    static ScanRunEntity runRow(long id, String status, String startedAt) {
+        ScanRunEntity e = new ScanRunEntity("MANUAL", "DEMO", Instant.parse(startedAt));
+        if ("COMPLETED".equals(status)) {
+            e.complete(6, 6, 1, 5, Instant.parse(startedAt).plusSeconds(60));
+        } else if ("FAILED".equals(status)) {
+            e.fail("provider down", Instant.parse(startedAt).plusSeconds(60));
+        }
+        try {
+            var f = ScanRunEntity.class.getDeclaredField("id");
+            f.setAccessible(true);
+            f.set(e, id);
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+        return e;
+    }
+
+    void stubRadar(ScanRunEntity newest, ScanRunEntity newestCompleted) {
+        when(runs.findTopByOrderByStartedAtDesc()).thenReturn(java.util.Optional.ofNullable(newest));
+        when(runs.findTopByStatusOrderByStartedAtDesc("COMPLETED"))
+                .thenReturn(java.util.Optional.ofNullable(newestCompleted));
+    }
+
+    @Test
+    void radarKeepsCompletedResultsWhileANewerScanRuns() {
+        ScanRunEntity done = runRow(1, "COMPLETED", "2026-11-09T21:00:00Z");
+        stubRadar(runRow(2, "RUNNING", "2026-11-10T21:00:00Z"), done);
+        ScanCandidateEntity amd = new ScanCandidateEntity(1L, "AMD", "AMD Inc", "WATCHLIST", 1, 70, 60, 5, 90,
+                "FAVORABLE", 30.0, LocalDate.of(2026, 11, 9), 31.0, 28.0, 2.0, null, "r", CLOCK.instant());
+        when(candidates.findByScanRunIdOrderByRankAsc(1L)).thenReturn(List.of(amd));
+
+        ScanService.RadarResponse r = service(universe(List.of("AAPL")), defaultScan()).latestRadar().orElseThrow();
+
+        assertThat(r.run().id()).isEqualTo(1L);
+        assertThat(r.run().status()).isEqualTo("COMPLETED");
+        assertThat(r.candidates()).extracting(CandidateView::ticker).containsExactly("AMD");
+        assertThat(r.latest().id()).isEqualTo(2L);
+        assertThat(r.latest().status()).isEqualTo("RUNNING");
+    }
+
+    @Test
+    void radarShowsANewerFailedScanAboveTheCompletedResults() {
+        stubRadar(runRow(2, "FAILED", "2026-11-10T21:00:00Z"), runRow(1, "COMPLETED", "2026-11-09T21:00:00Z"));
+
+        ScanService.RadarResponse r = service(universe(List.of("AAPL")), defaultScan()).latestRadar().orElseThrow();
+
+        assertThat(r.run().id()).isEqualTo(1L);
+        assertThat(r.latest().status()).isEqualTo("FAILED");
+        assertThat(r.latest().errorMessage()).isEqualTo("provider down");
+    }
+
+    @Test
+    void radarHasNoLatestWhenTheNewestRunIsTheCompletedOne() {
+        ScanRunEntity done = runRow(3, "COMPLETED", "2026-11-10T21:00:00Z");
+        stubRadar(done, done);
+
+        ScanService.RadarResponse r = service(universe(List.of("AAPL")), defaultScan()).latestRadar().orElseThrow();
+
+        assertThat(r.run().id()).isEqualTo(3L);
+        assertThat(r.latest()).isNull();
+    }
+
+    @Test
+    void radarShowsAFirstScanStillRunningBeforeAnyHasCompleted() {
+        stubRadar(runRow(1, "RUNNING", "2026-11-10T21:00:00Z"), null);
+
+        ScanService.RadarResponse r = service(universe(List.of("AAPL")), defaultScan()).latestRadar().orElseThrow();
+
+        assertThat(r.run()).isNull();
+        assertThat(r.candidates()).isEmpty();
+        assertThat(r.latest().status()).isEqualTo("RUNNING");
+        assertThat(r.regime()).isNotNull();
+    }
+
+    @Test
+    void startupMarksLeftoverRunningScansFailed() {
+        ScanRunEntity a = runRow(4, "RUNNING", "2026-11-10T20:00:00Z");
+        ScanRunEntity b = runRow(5, "RUNNING", "2026-11-10T20:30:00Z");
+        when(runs.findByStatus("RUNNING")).thenReturn(List.of(a, b));
+
+        int n = service(universe(List.of("AAPL")), defaultScan()).failInterruptedRuns();
+
+        assertThat(n).isEqualTo(2);
+        assertThat(List.of(a, b)).allSatisfy(e -> {
+            assertThat(e.getStatus()).isEqualTo("FAILED");
+            assertThat(e.getErrorMessage()).isEqualTo("Interrupted by restart");
+            assertThat(e.getFinishedAt()).isEqualTo(CLOCK.instant());
+        });
+        verify(runs).saveAll(List.of(a, b));
+    }
+
+    @Test
+    void startupCleanupIsANoOpWithoutRunningScans() {
+        when(runs.findByStatus("RUNNING")).thenReturn(List.of());
+        assertThat(service(universe(List.of("AAPL")), defaultScan()).failInterruptedRuns()).isZero();
+        verify(runs, never()).saveAll(any());
+    }
+
     @Test
     void storedUniverseCapKeepsTheMostLiquidSymbolsNotTheFirstAlphabetically() {
         DriverManagerDataSource ds = new DriverManagerDataSource(

@@ -70,6 +70,11 @@ public class WatchlistStore {
                 stopHitOn == null ? null : Date.valueOf(stopHitOn), Timestamp.from(at), id);
     }
 
+    /** Re-bases the saved stop after the price history was re-adjusted (split or dividend). */
+    public void updateStop(long id, double stopLevel) {
+        jdbc.update("UPDATE watchlist_item SET stop_level = ? WHERE id = ?", stopLevel, id);
+    }
+
     /** Record a failed check; the last successful state is left untouched. */
     public void recordError(long id, String error, Instant at) {
         String msg = error == null ? "unknown error" : error.length() > 500 ? error.substring(0, 500) : error;

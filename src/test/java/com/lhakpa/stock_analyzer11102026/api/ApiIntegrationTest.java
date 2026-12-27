@@ -151,6 +151,15 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void paperOpenWithZeroSharesIs400WithAReason() throws Exception {
+        // the paper_position CHECK (shares > 0) used to surface this as a bare 500
+        mvc.perform(post("/api/v1/paper/positions").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"symbol\":\"AAPL\",\"shares\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("shares")));
+    }
+
+    @Test
     void manualScanTriggerIsAccepted() throws Exception {
         int before = scanService.recentRuns().size();
         mvc.perform(post("/api/v1/scans"))

@@ -37,7 +37,7 @@ public class AlpacaUniverseProvider implements UniverseProvider {
     private static final String NAME = "Alpaca assets + snapshots";
     private static final Pattern COMMON_TICKER = Pattern.compile("^[A-Z]{1,5}([.-][A-Z]{1,2})?$");
     private static final Pattern NON_COMMON_NAME = Pattern.compile(
-            "WARRANT|UNITS?|RIGHTS?|PREFERRED|DEPOSIT|ETF|ETN|FUND|TRUST|NOTE|BOND",
+            "\\b(WARRANTS?|UNITS?|RIGHTS?|PREFERRED|DEPOSIT[A-Z]*|ETFS?|ETNS?|FUNDS?|TRUST|NOTES?|BONDS?)\\b",
             Pattern.CASE_INSENSITIVE);
 
     private final RestClient client;

@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8080',
+      // 127.0.0.1, not localhost: the backend listens on IPv4 loopback only, and Node may resolve localhost to ::1
+      '/api': 'http://127.0.0.1:8080',
     },
   },
 })

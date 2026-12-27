@@ -77,6 +77,16 @@ class PaperTradingServiceTest {
     }
 
     @Test
+    void openRejectsZeroNegativeOrNonFiniteShares() {
+        put("AAA", series(100, 100, 100));
+        for (double bad : new double[]{0, -5, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertThatThrownBy(() -> service.open("AAA", bad))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("shares");
+        }
+        assertThat(service.list()).isEmpty();
+    }
+
+    @Test
     void refreshClosesStoppedPositionAtTheBreachDate() {
         put("AAA", series(100, 100));        // entry at 100, ATR 1.0 → stop 98
         service.open("AAA", 10);
@@ -141,5 +151,132 @@ class PaperTradingServiceTest {
         assertThat(closed.exitReason()).isEqualTo("MANUAL");
         assertThat(closed.exitPrice()).isCloseTo(104, within(1e-9));
         assertThat(closed.realizedPnl()).isCloseTo(40, within(1e-9));
+    }
+
+    /** A provider re-adjusting the whole history, as after a split or dividend: every stored price × factor. */
+    void readjust(String symbol, double factor) {
+        List<PriceBar> all = bars.load(symbol, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1));
+        bars.deleteSymbol(symbol);
+        bars.insert(symbol, all.stream().map(b -> new PriceBar(b.date(), b.open() * factor, b.high() * factor,
+                b.low() * factor, b.close() * factor, Math.round(b.volume() / factor))).toList(),
+                "test", "iex", Instant.EPOCH);
+    }
+
+    @Test
+    void tenForOneSplitIsNotALossAndDoesNotTriggerTheStop() {
+        put("AAA", series(100, 100));          // entry 100, stop 98
+        service.open("AAA", 10);
+        append("AAA", 100.5, 100.6, 99.6, 100);
+        readjust("AAA", 0.1);                  // 10-for-1: stored bars now ~10
+
+        assertThat(service.refresh()).isZero();
+        PaperPosition p = service.list().get(0);
+        assertThat(p.status()).isEqualTo("OPEN");
+        assertThat(p.markPrice()).isCloseTo(100, within(1e-6));
+        assertThat(p.unrealizedPnl()).isCloseTo(0, within(1e-6));
+        assertThat(p.problem()).isNull();
+    }
+
+    @Test
+    void reverseSplitKeepsTheMarkInTheLedgersPriceTerms() {
+        put("AAA", series(100, 100));
+        service.open("AAA", 10);
+        append("AAA", 101.5, 101.6, 100.6, 101);
+        readjust("AAA", 10);                   // 1-for-10: stored bars now ~1010
+
+        assertThat(service.refresh()).isZero();
+        PaperPosition p = service.list().get(0);
+        assertThat(p.markPrice()).isCloseTo(101, within(1e-6));
+        assertThat(p.unrealizedPnl()).isCloseTo(10, within(1e-6));
+    }
+
+    @Test
+    void smallDividendAdjustmentDoesNotTriggerAFalseStop() {
+        put("AAA", series(100, 100));          // entry 100, stop 98
+        service.open("AAA", 10);
+        readjust("AAA", 0.99);                 // dividend: history scaled down 1%
+        append("AAA", 98.5, 99.6, 97.5, 99.5); // low 97.5 adjusted = 98.48 in entry terms, above the stop
+
+        assertThat(service.refresh()).isZero();
+        PaperPosition p = service.list().get(0);
+        assertThat(p.status()).isEqualTo("OPEN");
+        assertThat(p.markPrice()).isCloseTo(99.5 / 0.99, within(1e-6));
+    }
+
+    @Test
+    void realStopHitAfterASplitClosesAtThePriceInLedgerTerms() {
+        put("AAA", series(100, 100));          // entry 100, stop 98
+        service.open("AAA", 10);
+        readjust("AAA", 0.1);
+        append("AAA", 9.55, 9.56, 9.45, 9.5);  // = open 95.5, low 94.5 before the split → stop
+
+        assertThat(service.refresh()).isEqualTo(1);
+        PaperPosition p = service.list().get(0);
+        assertThat(p.exitReason()).isEqualTo("STOP");
+        assertThat(p.exitPrice()).isCloseTo(95.5, within(1e-6));
+        assertThat(p.realizedPnl()).isCloseTo(-45, within(1e-6));
+    }
+
+    @Test
+    void positionClosedBeforeALaterSplitKeepsItsResult() {
+        put("AAA", series(100));
+        PaperPosition p = service.open("AAA", 10);
+        append("AAA", 104.5, 104.6, 103.6, 104);
+        service.close(p.id());
+        readjust("AAA", 0.1);
+
+        PaperPosition after = service.list().get(0);
+        assertThat(after.exitPrice()).isCloseTo(104, within(1e-6));
+        assertThat(after.realizedPnl()).isCloseTo(40, within(1e-6));
+    }
+
+    @Test
+    void manualCloseAfterASplitUsesTheLatestCloseInLedgerTerms() {
+        put("AAA", series(100));
+        PaperPosition p = service.open("AAA", 10);
+        append("AAA", 104.5, 104.6, 103.6, 104);
+        readjust("AAA", 0.1);
+
+        PaperPosition closed = service.close(p.id());
+
+        assertThat(closed.exitPrice()).isCloseTo(104, within(1e-6));
+        assertThat(closed.realizedPnl()).isCloseTo(40, within(1e-6));
+    }
+
+    @Test
+    void closeWithNoRecentBarIsAClearErrorNotAFalseZeroResult() {
+        put("AAA", series(100, 100));
+        PaperPosition p = service.open("AAA", 10);
+        List<PriceBar> later = new ArrayList<>();
+        LocalDate d = TestSeries.START.plusDays(60);
+        for (int i = 0; i < 3; i++) {
+            later.add(new PriceBar(d, 50, 51, 49, 50, 1_000));
+            d = TestSeries.nextWeekday(d);
+        }
+        put("BBB", later);                      // the store's latest day is now weeks after AAA's last bar
+
+        assertThatThrownBy(() -> service.close(p.id()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("AAA")
+                .hasMessageContaining("no stored price");
+        assertThat(service.list()).filteredOn(x -> x.symbol().equals("AAA"))
+                .extracting(PaperPosition::status).containsExactly("OPEN");
+    }
+
+    @Test
+    void missingEntryDateBarLeavesThePositionOpenAndReportsIt() {
+        put("AAA", series(100, 100));
+        PaperPosition p = service.open("AAA", 10);
+        append("AAA", 90.5, 90.6, 80, 90);       // would be a stop hit
+        List<PriceBar> all = bars.load("AAA", LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1));
+        bars.deleteSymbol("AAA");
+        put("AAA", all.stream().filter(b -> !b.date().equals(p.entryDate())).toList());
+
+        assertThat(service.refresh()).isZero();
+        PaperPosition after = service.list().get(0);
+        assertThat(after.status()).isEqualTo("OPEN");
+        assertThat(after.markPrice()).isNull();
+        assertThat(after.problem()).contains("No stored bar on the entry date " + p.entryDate());
+        assertThatThrownBy(() -> service.close(p.id())).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entry date");
     }
 }

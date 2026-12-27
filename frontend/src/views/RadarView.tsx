@@ -16,7 +16,7 @@ export default function RadarView() {
     .catch((e) => {
       // First-run state: backend returns 404 until any scan has completed.
       if (e instanceof Error && e.message.startsWith('404')) {
-        setRadar({ run: null, regime: null, candidates: [] });
+        setRadar({ run: null, regime: null, candidates: [], latest: null });
       } else {
         setError(e instanceof Error ? e.message : String(e));
       }
@@ -43,8 +43,21 @@ export default function RadarView() {
   if (!radar) return <p className="spinner">Loading radar…</p>;
 
   const run = radar.run;
+  const latest = radar.latest;
   return (
     <>
+      {latest?.status === 'RUNNING' && (
+        <p className="panel small" role="status">
+          Scan in progress (run #{latest.id}{latest.startedAt ? `, started ${latest.startedAt.slice(0, 16).replace('T', ' ')}` : ''}).
+          {run ? ` Showing results from run #${run.id} until it finishes.` : ' Results appear when it finishes.'}
+        </p>
+      )}
+      {latest?.status === 'FAILED' && (
+        <p className="panel small error" role="alert">
+          Latest scan (run #{latest.id}) failed{latest.errorMessage ? `: ${latest.errorMessage}` : '.'}
+          {run ? ` Showing results from run #${run.id}.` : ''}
+        </p>
+      )}
       <div className="grid grid-3">
         <div className="panel stat">
           <div className="value">{radar.regime?.regime ?? '—'}</div>
@@ -72,8 +85,8 @@ export default function RadarView() {
         <h2>Candidates</h2>
         {radar.candidates.length === 0 && (
           <p className="muted small">
-            {run ? 'No candidates in the latest run.' : 'No scan has run yet — use Run scan above.'}
-            {run?.errorMessage ? ` Error: ${run.errorMessage}` : ''}
+            {run ? 'No candidates in the latest completed run.'
+              : latest ? 'No scan has completed yet.' : 'No scan has run yet — use Run scan above.'}
           </p>
         )}
         {radar.candidates.length > 0 && (

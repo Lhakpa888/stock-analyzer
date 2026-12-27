@@ -87,13 +87,24 @@ public class BacktestEngine {
                 }
                 equity = cash + shares * cur.close(); // mark open position at close
             }
-            if (i == bars.size() - 1) {
-                break; // a signal on the last bar cannot execute
+            if (i == bars.size() - 1) { // a signal on the last bar cannot execute
+                if (pos != null) {
+                    equity = record(trades, pos, cur.close() * slipOut, cur, "END_OF_DATA",
+                            "series ended with an open position", shares, cash, costFactor);
+                    pos = null;
+                }
+                peak = Math.max(peak, equity);
+                maxDd = Math.min(maxDd, equity / peak - 1);
+                equityCurve.add(equity); // the last bar belongs in Sharpe, CAGR and drawdown
+                break;
             }
             BacktestStrategy.Decision d = strategy.onBar(bars.subList(0, i + 1), pos);
             PriceBar next = bars.get(i + 1);
-            if (pos == null && d.action() == BacktestStrategy.Action.ENTER) {
-                double stop = d.stopPrice() != null ? d.stopPrice() : 0;
+            double entryStop = d.stopPrice() != null ? d.stopPrice() : 0;
+            boolean gapsBelowStop = sizing == Sizing.RISK_BASED && entryStop > 0
+                    && next.open() * slipIn <= entryStop; // no risk distance to size against
+            if (pos == null && d.action() == BacktestStrategy.Action.ENTER && !gapsBelowStop) {
+                double stop = entryStop;
                 double fill = next.open() * slipIn;
                 double invest = equity;
                 if (sizing == Sizing.RISK_BASED && stop > 0 && fill > stop) {
@@ -124,26 +135,22 @@ public class BacktestEngine {
             equityCurve.add(equity);
         }
 
-        if (pos != null) {
-            PriceBar last = bars.get(bars.size() - 1);
-            double fill = last.close() * slipOut;
-            equity = record(trades, pos, fill, last, "END_OF_DATA",
-                    "series ended with an open position", shares, cash, costFactor);
-        }
-
         double buyHold = (bars.get(bars.size() - 1).close() / bars.get(warmup).close() - 1) * 100;
         double exposure = evalDays == 0 ? 0 : inDays * 100.0 / evalDays;
         return build(symbol, strategy, bars, trades, (equity - 1) * 100, maxDd * 100, exposure,
                 notes, buyHold, equityCurve, warmup, costBps, slippageBps, sizing);
     }
 
-    /** Sell {@code shares} at {@code fill}: cash returned = idle cash + proceeds minus exit commission. */
+    /**
+     * Sell {@code shares} at {@code fill}: cash returned = idle cash + proceeds minus exit commission.
+     * The trade's return is net of commission on both sides, like total return.
+     */
     private static double record(List<BacktestResult.Trade> trades, BacktestStrategy.Position pos, double fill,
                                  PriceBar exitBar, String reason, String basis, double shares, double cash,
                                  double costFactor) {
         double risk = pos.entryPrice() - pos.stop();
         trades.add(new BacktestResult.Trade(pos.entryDate(), pos.entryPrice(), exitBar.date(), fill, pos.stop(),
-                r2((fill / pos.entryPrice() - 1) * 100), risk <= 0 ? 0 : r2((fill - pos.entryPrice()) / risk),
+                r2((fill * costFactor * costFactor / pos.entryPrice() - 1) * 100), risk <= 0 ? 0 : r2((fill - pos.entryPrice()) / risk),
                 (int) (exitBar.date().toEpochDay() - pos.entryDate().toEpochDay()), reason, basis));
         return cash + shares * fill * costFactor;
     }

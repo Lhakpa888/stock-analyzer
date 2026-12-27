@@ -57,9 +57,12 @@ export interface IndexHealth {
 }
 
 export interface Radar {
+  /** Newest COMPLETED run; candidates are its results. Null before any scan has completed. */
   run: ScanRun | null;
   regime: MarketRegime | null;
   candidates: Candidate[];
+  /** Newest run when it is RUNNING or FAILED and newer than `run`; null otherwise. */
+  latest: ScanRun | null;
 }
 
 export interface ComponentScore {
@@ -324,6 +327,8 @@ export interface PaperPosition {
   exitDate: string | null; exitPrice: number | null; exitReason: string | null;
   markPrice: number | null; unrealizedPnl: number | null; realizedPnl: number | null;
   createdAt: string;
+  /** Why an open position has no mark (e.g. no stored bar on the entry date); null otherwise. */
+  problem?: string | null;
 }
 
 function params(q: Record<string, string | number | undefined>): string {
@@ -393,14 +398,8 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `${r.status}`);
     return r.json() as Promise<PaperPosition>;
   },
-  closePaperPosition: async (id: number) => {
-    const r = await fetch(`/api/v1/paper/positions/${id}/close`, { method: 'POST' });
-    return r.json() as Promise<PaperPosition>;
-  },
-  refreshPaper: async () => {
-    const r = await fetch('/api/v1/paper/refresh', { method: 'POST' });
-    return r.json() as Promise<{ closed: number }>;
-  },
+  closePaperPosition: (id: number) => send<PaperPosition>(`/api/v1/paper/positions/${id}/close`, 'POST'),
+  refreshPaper: () => send<{ closed: number }>('/api/v1/paper/refresh', 'POST'),
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
   patternStudy: (symbols?: string, limit?: number) =>
     get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),
