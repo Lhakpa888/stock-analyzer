@@ -52,6 +52,12 @@ public class ValidationJobService {
             return new JobRequest(universe, symbols, from, to, benchmark, cutoff, strategy,
                     costBps, slippageBps, sizing, riskPct, oosFrom, ingest);
         }
+
+        /** Copy with a resolved IS/OOS trade-date boundary (BACKTEST). */
+        public JobRequest withOosFrom(LocalDate cutoff) {
+            return new JobRequest(universe, symbols, from, to, benchmark, devCutoff, strategy,
+                    costBps, slippageBps, sizing, riskPct, cutoff, ingest);
+        }
     }
 
     public record JobView(long id, String kind, String universe, String status,
@@ -125,25 +131,27 @@ public class ValidationJobService {
     // ── submit / resume ───────────────────────────────────────────────────────
 
     public JobView submit(Kind kind, JobRequest req) {
-        int minBars = kind == Kind.PATTERNS ? UniverseResolver.MIN_BARS_PATTERN
-                : kind == Kind.BIAS ? UniverseResolver.MIN_BARS_BIAS : 1;
+        int minBars = minBarsFor(kind);
         UniverseResolver.Resolution res =
                 resolver.resolve(req.universe(), req.symbols(), minBars, req.from(), req.to());
         // Fix the dev/OOS cutoff once, at submit, and persist it with the params — resumes and
         // restarts then reuse the identical boundary even if stored data grows meanwhile.
-        final JobRequest launch = kind != Kind.BACKTEST && req.devCutoff() == null
-                ? req.withDevCutoff(DevOosSplit.defaultCutoff(req.from(), req.to(), res.coverage()))
-                : req;
+        // Backtests get the same default as their held-out (oosFrom) boundary. When missing history
+        // is downloaded first, the default comes from the downloaded data and is saved before scanning.
+        JobRequest resolved = withDefaultCutoff(kind, req, res.coverage());
+        boolean deferCutoff = downloadsFirst(req) && resolved != req;
+        final JobRequest launch = deferCutoff ? req : resolved;
 
         Instant now = Instant.now(clock);
         String paramsJson = serialize(launch);
 
         // Duplicate submission: an identical job is reused — active jobs are returned as-is,
         // resumable ones are re-queued rather than creating a duplicate row. Jobs saved before
-        // cutoffs were resolved at submit stored the request as given, so match that form too.
+        // cutoffs were resolved at submit stored the request as given, so match that form too;
+        // a download-first job saves its cutoff after downloading, so match today's resolved form.
         var existing = jobs.equivalentJob(kind.name(), paramsJson);
-        if (existing == null && launch != req) {
-            existing = jobs.equivalentJob(kind.name(), serialize(req));
+        if (existing == null && resolved != req) {
+            existing = jobs.equivalentJob(kind.name(), serialize(deferCutoff ? resolved : req));
         }
         if (existing != null) {
             return "RUNNING".equals(existing.status()) ? toView(existing) : resume(existing.id());
@@ -157,9 +165,7 @@ public class ValidationJobService {
             throw new IllegalStateException("Could not create validation job: " + e.getMessage(), e);
         }
         try {
-            populateSymbols(id, res, now);
-            jobs.setTotals(id, res.eligible().size() + res.exclusions().size(),
-                    res.exclusions().size(), now);
+            populateSymbols(id, res, downloadsFirst(launch), now);
         } catch (Exception e) {
             // Atomicity: never leave a half-populated orphan that can never execute
             jobs.deleteJob(id);
@@ -178,13 +184,36 @@ public class ValidationJobService {
         }
     }
 
-    private void populateSymbols(long jobId, UniverseResolver.Resolution res, Instant now) {
+    /**
+     * Symbol rows + totals. When missing history will be downloaded first, excluded symbols (no or too little
+     * history) stay PENDING so the download step sees them; they are re-checked after it.
+     */
+    private void populateSymbols(long jobId, UniverseResolver.Resolution res, boolean downloadFirst, Instant now) {
         for (Map.Entry<String, String> ex : res.exclusions().entrySet()) {
-            jobs.insertSymbol(jobId, ex.getKey(), "SKIPPED", ex.getValue(), now);
+            jobs.insertSymbol(jobId, ex.getKey(), downloadFirst ? "PENDING" : "SKIPPED",
+                    downloadFirst ? "awaiting download: " + ex.getValue() : ex.getValue(), now);
         }
         for (String sym : res.eligible()) {
             jobs.insertSymbol(jobId, sym, "PENDING", null, now);
         }
+        jobs.setTotals(jobId, res.eligible().size() + res.exclusions().size(),
+                downloadFirst ? 0 : res.exclusions().size(), now);
+    }
+
+    /** The ingest option downloads missing history only where a live ingestor exists (never in DEMO mode). */
+    private boolean downloadsFirst(JobRequest req) {
+        return Boolean.TRUE.equals(req.ingest()) && ingestion != null;
+    }
+
+    /** Request with the default dev/OOS cutoff (or backtest held-out boundary) filled in; same instance if set. */
+    private static JobRequest withDefaultCutoff(Kind kind, JobRequest req, UniverseResolver.Coverage coverage) {
+        if (kind != Kind.BACKTEST && req.devCutoff() == null) {
+            return req.withDevCutoff(DevOosSplit.defaultCutoff(req.from(), req.to(), coverage));
+        }
+        if (kind == Kind.BACKTEST && req.oosFrom() == null) {
+            return req.withOosFrom(DevOosSplit.defaultCutoff(req.from(), req.to(), coverage));
+        }
+        return req;
     }
 
     /** Re-queue an INTERRUPTED or FAILED job: FAILED symbols retry, DONE contributions persist. */
@@ -208,9 +237,7 @@ public class ValidationJobService {
                     req.from(), req.to());
             if (!jobs.hasSymbolRows(id)) {
                 // submit-time orphan: job row exists but symbols were never populated
-                populateSymbols(id, res, now);
-                jobs.setTotals(id, res.eligible().size() + res.exclusions().size(),
-                        res.exclusions().size(), now);
+                populateSymbols(id, res, downloadsFirst(req), now);
             }
             jobs.requeue(id); // atomic INTERRUPTED/FAILED→QUEUED; cannot clobber RUNNING
             var coverage = res.coverage();
@@ -259,38 +286,70 @@ public class ValidationJobService {
                 int minBars = minBarsFor(kind);
                 var res = resolver.resolve(req.universe(), req.symbols(), minBars,
                         req.from(), req.to());
-                populateSymbols(id, res, now);
-                jobs.setTotals(id, res.eligible().size() + res.exclusions().size(),
-                        res.exclusions().size(), now);
+                populateSymbols(id, res, downloadsFirst(req), now);
             }
-            List<String> pending = jobs.symbolsByStatus(id, "PENDING");
-            if (Boolean.TRUE.equals(req.ingest())) {
-                ingestPhase(id, pending);
+            JobRequest run = req;
+            UniverseResolver.Coverage cov = coverage;
+            if (downloadsFirst(req)) {
+                Map<String, String> failures = ingestPhase(id, kind, jobs.symbolsByStatus(id, "PENDING"));
+                var res = recheckAfterDownload(id, kind, req, failures);
+                cov = res.coverage();
+                run = withDefaultCutoff(kind, req, cov);
+                if (run != req) {
+                    jobs.updateParams(id, serialize(run)); // saved before scanning: a resume reuses it
+                }
             }
             switch (kind) {
-                case PATTERNS -> runPatterns(id, req, coverage);
-                case BIAS -> runBias(id, req, coverage);
-                case BACKTEST -> runBacktest(id, req, coverage);
+                case PATTERNS -> runPatterns(id, run, cov);
+                case BIAS -> runBias(id, run, cov);
+                case BACKTEST -> runBacktest(id, run, cov);
             }
         } catch (Exception e) {
             jobs.finish(id, "FAILED", null, e.getMessage(), Instant.now(clock));
         }
     }
 
-    /** Optional ingestion for symbols lacking history; reuses the checkpointed ingestor. */
-    private void ingestPhase(long id, List<String> pending) {
-        if (ingestion == null) {
-            return; // DEMO mode — no provider
-        }
+    /**
+     * Downloads history for PENDING symbols that have less than this kind's minimum; reuses the checkpointed
+     * ingestor. Returns symbol → error for downloads that failed (not fatal: the re-check reports them).
+     */
+    private Map<String, String> ingestPhase(long id, Kind kind, List<String> pending) {
+        Map<String, String> failures = new java.util.HashMap<>();
+        int minBars = minBarsFor(kind);
         for (String sym : pending) {
             try {
-                if (store.count(sym) < UniverseResolver.MIN_BARS_PATTERN) {
-                    ingestion.ingest(sym);
+                if (store.count(sym) < minBars) {
+                    var r = ingestion.ingest(sym);
+                    if (r.error() != null) {
+                        failures.put(sym, r.error());
+                    }
                 }
-            } catch (RuntimeException ignored) {
-                // scan phase records its own outcome; ingest failure is not fatal
+            } catch (RuntimeException e) {
+                failures.put(sym, e.getMessage());
             }
         }
+        return failures;
+    }
+
+    /**
+     * After the download: symbols still short (or without data) become SKIPPED with the reason, and coverage and
+     * totals are recomputed from what is stored now. Symbols already DONE/FAILED/SKIPPED are left as they are.
+     */
+    private UniverseResolver.Resolution recheckAfterDownload(long id, Kind kind, JobRequest req,
+                                                             Map<String, String> failures) {
+        var res = resolver.resolve(req.universe(), req.symbols(), minBarsFor(kind), req.from(), req.to());
+        Instant now = Instant.now(clock);
+        List<String> pending = jobs.symbolsByStatus(id, "PENDING");
+        for (Map.Entry<String, String> ex : res.exclusions().entrySet()) {
+            if (pending.contains(ex.getKey())) {
+                String failed = failures.get(ex.getKey());
+                jobs.markSymbol(id, ex.getKey(), "SKIPPED",
+                        failed == null ? ex.getValue() : ex.getValue() + "; download failed: " + failed, null, now);
+            }
+        }
+        int skipped = jobs.symbolsByStatus(id, "SKIPPED").size();
+        jobs.setTotals(id, res.eligible().size() + res.exclusions().size(), skipped, now);
+        return res;
     }
 
     private void runPatterns(long id, JobRequest req, UniverseResolver.Coverage coverage) {
@@ -386,22 +445,31 @@ public class ValidationJobService {
                 results.add(json.readValue(payload, BacktestResult.class));
             }
             var agg = BacktestService.aggregate(results);
-            var inSample = req.oosFrom() == null ? null
-                    : BacktestService.segment(results, t -> t.entryDate().isBefore(req.oosFrom()));
-            var oos = req.oosFrom() == null ? null
-                    : BacktestService.segment(results, t -> !t.entryDate().isBefore(req.oosFrom()));
+            String strategy = req.strategy() == null ? "momentum_breakout" : req.strategy();
+            var split = backtests.split(results, strategy, req.oosFrom(),
+                    req.sizing() == null || BacktestEngine.Sizing.ALL_IN.name().equals(req.sizing()));
             Map<String, Object> report = new LinkedHashMap<>();
             report.put("strategy", req.strategy());
             report.put("coverage", coverage);
             report.put("aggregate", agg);
-            report.put("inSample", inSample);
-            report.put("outOfSample", oos);
+            report.put("oosFrom", req.oosFrom());
+            report.put("inSample", split.inSample());
+            report.put("outOfSample", split.outOfSample());
+            report.put("purgedTrades", split.purgedTrades());
+            report.put("oosCi95LoPct", split.oosCi95LoPct());
+            report.put("oosCi95HiPct", split.oosCi95HiPct());
+            report.put("oosEvidence", split.oosEvidence());
+            report.put("windows", split.windows());
+            report.put("windowSummary", split.windowSummary());
             report.put("symbolsWithResults", results.size());
             report.put("failedSymbols", failedMap(id));
             report.put("skippedSymbols", skippedMap(id));
             report.put("notes", List.of(
                     "Per-symbol independent runs; no portfolio-level capital constraints",
-                    "Payloads are per-symbol BacktestResult JSON — aggregated post-hoc"));
+                    "Payloads are per-symbol BacktestResult JSON — aggregated post-hoc",
+                    "In-sample trades still open at the held-out cutoff are purged",
+                    "Held-out label compares the average trade return with 0% (cash), not buy-hold",
+                    "Walk-forward windows evaluate fixed rules across time; nothing is fitted per window"));
             finish(id, report);
         } catch (Exception e) {
             jobs.finish(id, "FAILED", null, "backtest aggregation failed: " + e.getMessage(),

@@ -13,7 +13,8 @@ import java.util.Locale;
  * Internal paper-trading ledger over stored daily bars. Entries fill at the latest stored close with an ATR-based
  * stop mirroring the trade-setup evaluator. {@link #refresh()} walks each open position through stored bars after
  * the entry date and applies the breakout-strategy exits (intra-bar stop, close below SMA50, 63-session cap), so a
- * stop that triggered days ago records its actual breach date. Nothing is routed to a broker.
+ * stop that triggered days ago records its actual breach date. Nothing is routed to a broker. The ledger keeps entry
+ * terms; stored bars are converted back through the split/dividend factor (see {@link PaperPosition}).
  */
 public class PaperTradingService {
 
@@ -32,6 +33,9 @@ public class PaperTradingService {
     }
 
     public PaperPosition open(String symbol, double shares) {
+        if (!(shares > 0) || Double.isInfinite(shares)) {
+            throw new IllegalArgumentException("shares must be a number greater than 0, got " + shares);
+        }
         String sym = symbol.trim().toUpperCase(Locale.ROOT);
         List<PriceBar> hist = bars.load(sym, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1));
         if (hist.isEmpty()) {
@@ -48,20 +52,27 @@ public class PaperTradingService {
         return positions.open(sym, shares, last.date(), last.close(), stop, "MANUAL");
     }
 
-    /** Applies exit rules to every open position over stored bars after its entry date. Returns positions closed. */
+    /**
+     * Applies exit rules to every open position over stored bars after its entry date. Returns positions closed.
+     * Stored bars may have been re-adjusted for a split or dividend since entry: the stop is compared in today's
+     * stored terms ({@code stop × factor}) and exits are saved back in entry terms ({@code ÷ factor}). A position
+     * without a stored bar on its exact entry date is left open (see {@link #list()} for the reason).
+     */
     public int refresh() {
         int closed = 0;
         for (PaperPosition p : positions.listOpen()) {
             List<PriceBar> hist = bars.load(p.symbol(), p.entryDate().minusDays(LOOKBACK_DAYS),
                     LocalDate.of(9999, 1, 1));
-            int entryIdx = indexOf(hist, p.entryDate());
+            int entryIdx = exactIndex(hist, p.entryDate());
             if (entryIdx < 0) {
                 continue;
             }
+            double factor = hist.get(entryIdx).close() / p.entryPrice();
+            double stop = p.stopPrice() * factor;
             for (int i = entryIdx + 1; i < hist.size(); i++) {
                 PriceBar b = hist.get(i);
-                if (b.low() <= p.stopPrice()) {
-                    positions.close(p.id(), b.date(), Math.min(p.stopPrice(), b.open()), "STOP");
+                if (b.low() <= stop) {
+                    positions.close(p.id(), b.date(), Math.min(stop, b.open()) / factor, "STOP");
                     closed++;
                     break;
                 }
@@ -71,7 +82,7 @@ public class PaperTradingService {
                 if (timeout || smaBreak) {
                     boolean hasNext = i + 1 < hist.size();
                     positions.close(p.id(), hasNext ? hist.get(i + 1).date() : b.date(),
-                            hasNext ? hist.get(i + 1).open() : b.close(),
+                            (hasNext ? hist.get(i + 1).open() : b.close()) / factor,
                             timeout ? "MAX_HOLD" : "SMA50_EXIT");
                     closed++;
                     break;
@@ -87,11 +98,18 @@ public class PaperTradingService {
         if (!"OPEN".equals(p.status())) {
             return p;
         }
+        Double factor = adjustment(p);
+        if (factor == null) {
+            throw new IllegalArgumentException(missingEntryBar(p) + "; cannot close it at a real price");
+        }
         LocalDate latest = bars.latestTradeDate().orElse(LocalDate.now());
         List<PriceBar> hist = bars.load(p.symbol(), latest.minusDays(10), latest);
-        PriceBar last = hist.isEmpty() ? null : hist.get(hist.size() - 1);
-        positions.close(id, last != null ? last.date() : LocalDate.now(),
-                last != null ? last.close() : p.entryPrice(), "MANUAL");
+        if (hist.isEmpty()) {
+            throw new IllegalArgumentException(p.symbol() + " has no stored price in the 10 days up to " + latest
+                    + "; ingest recent prices before closing, so the exit is a real price");
+        }
+        PriceBar last = hist.get(hist.size() - 1);
+        positions.close(id, last.date(), last.close() / factor, "MANUAL");
         return positions.find(id).map(PaperPosition::withRealized).orElse(p);
     }
 
@@ -99,11 +117,16 @@ public class PaperTradingService {
         List<PaperPosition> out = new ArrayList<>();
         for (PaperPosition p : positions.list()) {
             if ("OPEN".equals(p.status())) {
+                Double factor = adjustment(p);
+                if (factor == null) {
+                    out.add(p.withProblem(missingEntryBar(p)));
+                    continue;
+                }
                 LocalDate latest = bars.latestTradeDate().orElse(null);
                 Double mark = null;
                 if (latest != null) {
                     List<PriceBar> h = bars.load(p.symbol(), latest.minusDays(10), latest);
-                    mark = h.isEmpty() ? null : h.get(h.size() - 1).close();
+                    mark = h.isEmpty() ? null : h.get(h.size() - 1).close() / factor;
                 }
                 out.add(p.withMark(mark));
             } else {
@@ -113,14 +136,26 @@ public class PaperTradingService {
         return out;
     }
 
-    private static int indexOf(List<PriceBar> hist, LocalDate date) {
+    /** Stored close on the entry date ÷ entry price (1.0 until a re-adjustment); null with no bar on that date. */
+    private Double adjustment(PaperPosition p) {
+        List<PriceBar> day = bars.load(p.symbol(), p.entryDate(), p.entryDate());
+        return day.isEmpty() || !(p.entryPrice() > 0) ? null : day.get(0).close() / p.entryPrice();
+    }
+
+    private static String missingEntryBar(PaperPosition p) {
+        return "No stored bar on the entry date " + p.entryDate() + " for " + p.symbol()
+                + ", so prices can't be adjusted for splits or dividends since entry";
+    }
+
+    private static int exactIndex(List<PriceBar> hist, LocalDate date) {
         for (int i = hist.size() - 1; i >= 0; i--) {
-            if (!hist.get(i).date().isAfter(date)) {
+            if (hist.get(i).date().equals(date)) {
                 return i;
             }
         }
         return -1;
     }
+
 
     private static double sma(List<PriceBar> h, int endExclusive, int window) {
         int from = Math.max(0, endExclusive - window + 1);

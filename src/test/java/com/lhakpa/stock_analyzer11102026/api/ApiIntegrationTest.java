@@ -130,6 +130,22 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.strategy").value("breakout"))
                 .andExpect(jsonPath("$.results").isArray())
                 .andExpect(jsonPath("$.notes", notNullValue()));
+
+        mvc.perform(post("/api/v1/backtests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"strategy\":\"buyhold\",\"oosFrom\":\"2020-01-01\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.split.cutoff").value("2020-01-01"))
+                .andExpect(jsonPath("$.split.windows").isArray());
+    }
+
+    @Test
+    void paperOpenWithZeroSharesIs400WithAReason() throws Exception {
+        // the paper_position CHECK (shares > 0) used to surface this as a bare 500
+        mvc.perform(post("/api/v1/paper/positions").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"symbol\":\"AAPL\",\"shares\":0}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("shares")));
     }
 
     @Test

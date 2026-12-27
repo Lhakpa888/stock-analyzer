@@ -59,8 +59,16 @@ public class AppConfig {
         return Clock.systemDefaultZone();
     }
 
+    /** One Alpaca rate limiter for every Alpaca client: the limit is per account, not per client. */
     @Bean
-    ProviderGateway providerGateway(DataProperties data, Clock clock) {
+    ResilientExecutor alpacaExecutor(DataProperties data) {
+        DataProperties.Http http = data.getHttp();
+        return ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
+                Duration.ofMillis(http.getAlpacaMinIntervalMillis()));
+    }
+
+    @Bean
+    ProviderGateway providerGateway(DataProperties data, Clock clock, ResilientExecutor alpacaExecutor) {
         if (data.getMode() == DataProperties.Mode.DEMO) {
             return new ProviderGateway(new DemoMarketDataProvider(clock), new DemoFundamentalsProvider(clock),
                     new DemoInstitutionalDataProvider(clock));
@@ -73,8 +81,7 @@ public class AppConfig {
 
         MarketDataProvider market = new AlpacaMarketDataProvider(client, data.getAlpaca().getBaseUrl(),
                 data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(), data.getAlpaca().getFeed(),
-                ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
-                        Duration.ofMillis(http.getAlpacaMinIntervalMillis())), clock);
+                alpacaExecutor, clock);
         FundamentalsProvider fundamentals = new SecEdgarFundamentalsProvider(client, data.getSec().getTickersUrl(),
                 data.getSec().getCompanyFactsUrl(), data.getSec().getUserAgent(),
                 ResilientExecutor.standard("SEC EDGAR", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
@@ -89,15 +96,17 @@ public class AppConfig {
     }
 
     @Bean
-    UniverseProvider universeProvider(DataProperties data, ScanProperties scan, Clock clock) {
+    UniverseProvider universeProvider(DataProperties data, ScanProperties scan, Clock clock,
+                                      ResilientExecutor alpacaExecutor) {
         if (data.getMode() == DataProperties.Mode.DEMO) {
             return new DemoUniverseProvider();
         }
         return alpacaUniverse(data, new AlpacaUniverseProvider.Selection(scan.effectiveMinPrice(),
-                scan.effectiveMaxPrice(), scan.getUniverseMax(), 200));
+                scan.effectiveMaxPrice(), scan.getUniverseMax(), 200), alpacaExecutor);
     }
 
-    static AlpacaUniverseProvider alpacaUniverse(DataProperties data, AlpacaUniverseProvider.Selection selection) {
+    static AlpacaUniverseProvider alpacaUniverse(DataProperties data, AlpacaUniverseProvider.Selection selection,
+                                                 ResilientExecutor alpacaExecutor) {
         DataProperties.Http http = data.getHttp();
         SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
         rf.setConnectTimeout(Duration.ofMillis(http.getConnectTimeoutMillis()));
@@ -105,9 +114,7 @@ public class AppConfig {
         RestClient client = RestClient.builder().requestFactory(rf).build();
         return new AlpacaUniverseProvider(client,
                 data.getAlpaca().getTradingBaseUrl(), data.getAlpaca().getBaseUrl(), data.getAlpaca().getFeed(),
-                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(), selection,
-                ResilientExecutor.standard("Alpaca", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
-                        Duration.ofMillis(http.getAlpacaMinIntervalMillis())));
+                data.getAlpaca().getKeyId(), data.getAlpaca().getSecret(), selection, alpacaExecutor);
     }
 
     @Bean
@@ -270,7 +277,8 @@ public class AppConfig {
     @Bean
     IngestionRunner ingestionRunner(DataProperties data, IngestionProperties ingestion, ProviderGateway gateway,
                                     PriceBarStore store, PlatformTransactionManager txManager, Clock clock,
-                                    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist) {
+                                    com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlist,
+                                    ResilientExecutor alpacaExecutor) {
         IngestionRunner.Ingestor ingestor = null;
         IngestionRunner.UniverseSource universe = null;
         if (data.getMode() == DataProperties.Mode.LIVE) {
@@ -279,7 +287,7 @@ public class AppConfig {
                     ingestion.getOverlapDays(), data.getAlpaca().getFeed())::ingestAll;
             if (ingestion.getUniverseSize() > 0) {
                 universe = alpacaUniverse(data, new AlpacaUniverseProvider.Selection(null, null,
-                        ingestion.getUniverseSize(), 200))::tickers;
+                        ingestion.getUniverseSize(), 200), alpacaExecutor)::tickers;
             }
         }
         return new IngestionRunner(ingestor, ingestion, data.getBenchmarks(), Executors.newSingleThreadExecutor(r -> {

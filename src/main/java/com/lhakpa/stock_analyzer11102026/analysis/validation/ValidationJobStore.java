@@ -171,6 +171,11 @@ public class ValidationJobStore {
                 + "WHERE id = ?", jobId, jobId, jobId, jobId);
     }
 
+    /** Saves params resolved after submit (e.g. a default cutoff known only once missing history was downloaded). */
+    public void updateParams(long jobId, String params) {
+        jdbc.update("UPDATE validation_job SET params = ? WHERE id = ?", params, jobId);
+    }
+
     public void setTotals(long jobId, int total, int skipped, Instant at) {
         jdbc.update("UPDATE validation_job SET total_symbols = ?, skipped_symbols = ? WHERE id = ?",
                 total, skipped, jobId);
