@@ -190,6 +190,13 @@ public class AppConfig {
     }
 
     @Bean
+    com.lhakpa.stock_analyzer11102026.analysis.momentum.MomentumService momentumService(PriceBarStore store,
+            JdbcTemplate jdbc, DataProperties data, IngestionProperties ingestion) {
+        return new com.lhakpa.stock_analyzer11102026.analysis.momentum.MomentumService(store, jdbc,
+                data.getBenchmarks(), ingestion.getLookbackYears());
+    }
+
+    @Bean
     com.lhakpa.stock_analyzer11102026.analysis.validation.PatternStudyService patternStudyService(
             PriceBarStore store) {
         return new com.lhakpa.stock_analyzer11102026.analysis.validation.PatternStudyService(store);

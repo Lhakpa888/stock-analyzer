@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api, type BacktestReport, type BacktestSettings } from '../api';
 import OutOfSample from '../components/OutOfSample';
+import MomentumPanel from '../components/MomentumPanel';
 
-export default function BacktestView() {
+export default function BacktestView({ onAnalyze }: { onAnalyze?: (ticker: string) => void } = {}) {
   const [strategies, setStrategies] = useState<string[]>([]);
   const [strategy, setStrategy] = useState('breakout');
   const [symbols, setSymbols] = useState('');
@@ -160,6 +161,7 @@ export default function BacktestView() {
           </div>
         </>
       )}
+      <MomentumPanel onAnalyze={onAnalyze} />
     </>
   );
 }

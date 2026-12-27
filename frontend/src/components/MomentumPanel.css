@@ -1,0 +1,13 @@
+/* Monthly momentum panel. Kept in its own file so it does not collide with other App.css changes. */
+.momentum-scroll { overflow-x: auto; }
+.momentum-note { border-left: 3px solid var(--partial); padding: 6px 10px; margin: 8px 0; font-size: 13px; }
+.momentum-chart { margin: 8px 0; }
+.momentum-chart svg { width: 100%; height: auto; }
+.momentum-chart .oos-line { stroke: var(--muted); stroke-dasharray: 3 3; }
+.momentum-chart .chart-label { fill: var(--muted); font-size: 11px; }
+.momentum-chart .line-0, .legend-item .line-0 { stroke: var(--pass); }
+.momentum-chart .line-1, .legend-item .line-1 { stroke: var(--partial); }
+.momentum-chart .line-2, .legend-item .line-2 { stroke: var(--text); }
+.momentum-chart .line-3, .legend-item .line-3 { stroke: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
+@media print { .momentum-chart { break-inside: avoid; } }

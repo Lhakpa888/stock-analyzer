@@ -10,6 +10,7 @@ import ValidationView from './views/ValidationView';
 import WatchlistView from './views/WatchlistView';
 import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
+import { openOnAnalyze } from './analyzeLink';
 
 const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
@@ -43,7 +44,7 @@ export default function App() {
           {tab === 'Analyze' && <AnalyzeView />}
           {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
-          {tab === 'Backtest' && <BacktestView />}
+          {tab === 'Backtest' && <BacktestView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Paper' && <PaperView />}
           {tab === 'Validate' && <ValidationView />}
           {tab === 'Ingestion' && <IngestionView />}
