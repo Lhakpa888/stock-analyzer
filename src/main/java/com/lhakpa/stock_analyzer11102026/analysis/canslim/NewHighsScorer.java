@@ -37,7 +37,7 @@ public class NewHighsScorer implements CanSlimComponent {
                 b.warn(ev);
             }
         }
-        b.missing("Verified catalyst (new product, management change, or other news) — no catalyst data provider configured");
+        b.noSource("Verified catalyst (new product, management change, or other news) — no catalyst data provider configured");
         return b.build();
     }
 }

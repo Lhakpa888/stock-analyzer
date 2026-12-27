@@ -47,8 +47,12 @@ public class OpportunityClassifier {
 
         if (completeness < props.getMinCompletenessPct()
                 || r.technicalScore().status() == ComponentScore.Status.INSUFFICIENT_DATA) {
-            reasons.add(format("Completeness %.0f%% < %.0f%% or technical data insufficient", completeness,
-                    props.getMinCompletenessPct()));
+            if (r.dataGap() != null) {
+                reasons.add(r.dataGap().message());
+            } else {
+                reasons.add(format("Completeness %.0f%% < %.0f%% or technical data insufficient", completeness,
+                        props.getMinCompletenessPct()));
+            }
             return Optional.of(new OpportunityAssessment(OpportunityState.INSUFFICIENT_DATA, reasons));
         }
 

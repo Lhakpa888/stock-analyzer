@@ -13,4 +13,9 @@ public interface FundamentalsProvider {
     FundamentalsSnapshot fundamentals(String ticker);
 
     String name();
+
+    /** Last success and failure of the source, where the provider tracks them. */
+    default java.util.Optional<SourceHealth.Snapshot> health() {
+        return java.util.Optional.empty();
+    }
 }

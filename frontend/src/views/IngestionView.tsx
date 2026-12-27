@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type IngestionStatus } from '../api';
+import { api, type IngestionStatus, type SecCheck } from '../api';
 
 export default function IngestionView() {
   const [status, setStatus] = useState<IngestionStatus | null>(null);
@@ -61,6 +61,8 @@ export default function IngestionView() {
         </div>
       )}
 
+      <SecDataCheck sec={status.sec} />
+
       <div className="panel">
         <h2>Checkpoints ({status.checkpoints.length})</h2>
         <table>
@@ -82,5 +84,27 @@ export default function IngestionView() {
         </table>
       </div>
     </>
+  );
+}
+
+const when = (t: string | null | undefined) => (t ? t.slice(0, 16).replace('T', ' ') : 'never');
+
+/** SEC earnings data check: whether SEC_USER_AGENT is set (never its value), last success and last error. */
+function SecDataCheck({ sec }: { sec: SecCheck | undefined }) {
+  if (!sec) return null;
+  return (
+    <div className="panel">
+      <h3>Data check: SEC earnings data</h3>
+      {!sec.used ? (
+        <p className="small muted">Not used in DEMO mode.</p>
+      ) : (
+        <ul className="evidence">
+          <li>• SEC_USER_AGENT: <strong>{sec.userAgent}</strong>
+            {sec.userAgent === 'not set' && ' — every SEC request fails until it is set in secret.env and the app restarts'}</li>
+          <li>• Last successful SEC request: {when(sec.lastSuccessAt)}</li>
+          <li>• Last SEC error: {sec.lastError ? `${sec.lastError} (${when(sec.lastErrorAt)})` : 'none'}</li>
+        </ul>
+      )}
+    </div>
   );
 }

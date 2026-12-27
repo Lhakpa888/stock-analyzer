@@ -78,4 +78,54 @@ class SecEdgarFundamentalsProviderTest {
         assertThatThrownBy(() -> provider(" ").fundamentals("SMPL"))
                 .isInstanceOf(ProviderUnavailableException.class).hasMessageContaining("SEC_USER_AGENT");
     }
+
+    @Test
+    void shareClassTickerFromAlpacaMatchesTheSecDashSpelling() {
+        server.expect(requestTo(TICKERS)).andRespond(withSuccess(
+                "{\"0\":{\"cik_str\":1067983,\"ticker\":\"BRK-B\",\"title\":\"Berkshire Hathaway\"}}",
+                MediaType.APPLICATION_JSON));
+        server.expect(requestTo(FACTS + "/CIK0001067983.json"))
+                .andRespond(withSuccess(new ClassPathResource("sec/companyfacts-sample.json"), MediaType.APPLICATION_JSON));
+
+        FundamentalsSnapshot s = provider("ua x@y.z").fundamentals("BRK.B");
+
+        assertThat(s.ticker()).isEqualTo("BRK.B");
+        assertThat(s.quarterly(Metric.EPS_DILUTED)).isNotEmpty();
+        server.verify();
+    }
+
+    @Test
+    void healthSaysWhetherTheUserAgentIsSetWithoutShowingIt() {
+        assertThat(provider(" ").health().orElseThrow().configured()).isFalse();
+        var h = provider("Secret Name secret@example.com").health().orElseThrow();
+        assertThat(h.configured()).isTrue();
+        assertThat(h.requiredSetting()).isEqualTo("SEC_USER_AGENT");
+        assertThat(h.toString()).doesNotContain("secret@example.com");
+    }
+
+    @Test
+    void healthRecordsTheLastSuccessAndTheLastError() {
+        SecEdgarFundamentalsProvider p = provider("ua x@y.z");
+        server.expect(requestTo(TICKERS)).andRespond(withSuccess(TICKER_JSON, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(FACTS + "/CIK0001234567.json"))
+                .andRespond(withSuccess(new ClassPathResource("sec/companyfacts-sample.json"), MediaType.APPLICATION_JSON));
+        server.expect(ExpectedCount.times(2), requestTo(FACTS + "/CIK0001234567.json"))
+                .andRespond(withStatus(HttpStatus.BAD_GATEWAY));
+
+        p.fundamentals("SMPL");
+        assertThat(p.health().orElseThrow().lastSuccessAt()).isNotNull();
+        assertThat(p.health().orElseThrow().lastError()).isNull();
+
+        assertThatThrownBy(() -> p.fundamentals("SMPL")).isInstanceOf(ProviderUnavailableException.class);
+        assertThat(p.health().orElseThrow().lastError()).contains("SEC EDGAR");
+        assertThat(p.health().orElseThrow().lastErrorAt()).isNotNull();
+    }
+
+    @Test
+    void aMissingUserAgentIsRecordedAsTheLastError() {
+        SecEdgarFundamentalsProvider p = provider("");
+        assertThatThrownBy(() -> p.fundamentals("SMPL"))
+                .isInstanceOf(com.lhakpa.stock_analyzer11102026.provider.ProviderNotConfiguredException.class);
+        assertThat(p.health().orElseThrow().lastError()).contains("SEC_USER_AGENT");
+    }
 }
