@@ -50,7 +50,7 @@ export default function PaperView() {
 
   const row = (p: PaperPosition, showClose: boolean) => (
     <tr key={p.id}>
-      <td><strong>{p.symbol}</strong></td>
+      <td><strong>{p.symbol}</strong>{p.problem && <div className="error small">{p.problem}</div>}</td>
       <td className="num">{p.shares}</td>
       <td>{p.entryDate}</td>
       <td className="num">{p.entryPrice.toFixed(2)}</td>

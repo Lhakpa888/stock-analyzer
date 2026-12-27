@@ -31,6 +31,14 @@ function stubFetch(overrides: Record<string, { status: number; body: unknown }> 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('PaperView', () => {
+  it('shows why an open position has no mark', async () => {
+    const problem = 'No stored bar on the entry date 2026-11-20 for AAPL, so prices can\'t be adjusted for splits or dividends since entry';
+    stubFetch({ 'GET /api/v1/paper/positions': { status: 200,
+      body: [{ ...openPos, markPrice: null, unrealizedPnl: null, problem }] } });
+    render(<PaperView />);
+    expect(await screen.findByText(problem)).toBeInTheDocument();
+  });
+
   it('shows the server reason when applying exit rules fails', async () => {
     stubFetch({ 'POST /api/v1/paper/refresh': { status: 500, body: { detail: 'refresh exploded' } } });
     render(<PaperView />);
