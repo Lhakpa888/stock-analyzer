@@ -45,7 +45,7 @@ public class PaperPositionStore {
                 .findFirst().orElseThrow().getValue();
         long id = ((Number) key).longValue();
         return new PaperPosition(id, symbol, shares, entryDate, entryPrice, stopPrice, source, "OPEN",
-                null, null, null, null, null, null, Instant.now());
+                null, null, null, null, null, null, Instant.now(), null);
     }
 
     public Optional<PaperPosition> find(long id) {
@@ -77,6 +77,6 @@ public class PaperPositionStore {
                 rs.getString("source"), rs.getString("status"),
                 ed == null ? null : ed.toLocalDate(), epNull ? null : ep,
                 rs.getString("exit_reason"), null, null, null,
-                rs.getTimestamp("created_at").toInstant());
+                rs.getTimestamp("created_at").toInstant(), null);
     }
 }

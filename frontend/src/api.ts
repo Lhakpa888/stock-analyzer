@@ -250,6 +250,8 @@ export interface PaperPosition {
   exitDate: string | null; exitPrice: number | null; exitReason: string | null;
   markPrice: number | null; unrealizedPnl: number | null; realizedPnl: number | null;
   createdAt: string;
+  /** Why an open position has no mark (e.g. no stored bar on the entry date); null otherwise. */
+  problem?: string | null;
 }
 
 function params(q: Record<string, string | number | undefined>): string {

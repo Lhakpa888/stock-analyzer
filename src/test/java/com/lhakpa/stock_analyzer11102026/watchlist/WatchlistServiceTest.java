@@ -187,4 +187,64 @@ class WatchlistServiceTest {
         assertThat(service.alerts(true)).isEmpty();
         assertThatThrownBy(() -> service.markRead(9999)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    /** What the analysis shows after the provider re-adjusted history: {@code closeOnD1} is D1's close today. */
+    static Observation adjusted(LocalDate d, double close, double low, double closeOnD1) {
+        return new Observation(d, close, low, "WATCHLIST", false, 100.0, 92.0, Map.of(D1, closeOnD1));
+    }
+
+    @Test
+    void tenForOneSplitScalesTheSavedStopInsteadOfAlerting() {
+        market.put("AAPL", obs(D1, 98, 97, "WATCHLIST", false));   // stop 92 saved, last close 98 on D1
+        service.add("AAPL");
+        market.put("AAPL", adjusted(D2, 9.9, 9.5, 9.8));            // D1 now reads 9.8: a 10-for-1 split
+
+        assertThat(service.check().alerts()).isZero();
+        WatchlistItem item = service.list().get(0);
+        assertThat(item.stopLevel()).isCloseTo(9.2, org.assertj.core.api.Assertions.within(1e-9));
+        assertThat(item.stopHitOn()).isNull();
+    }
+
+    @Test
+    void reverseSplitScalesTheStopUp() {
+        market.put("AAPL", obs(D1, 98, 97, "WATCHLIST", false));
+        service.add("AAPL");
+        market.put("AAPL", adjusted(D2, 990, 975, 980));
+
+        assertThat(service.check().alerts()).isZero();
+        assertThat(service.list().get(0).stopLevel()).isCloseTo(920, org.assertj.core.api.Assertions.within(1e-9));
+    }
+
+    @Test
+    void smallDividendAdjustmentScalesTheStopAndAvoidsAFalseHit() {
+        market.put("AAPL", obs(D1, 98, 97, "WATCHLIST", false));
+        service.add("AAPL");
+        market.put("AAPL", adjusted(D2, 95, 91.5, 97.02));          // 1% adjustment: stop 92 → 91.08
+
+        assertThat(service.check().alerts()).isZero();
+        assertThat(service.list().get(0).stopLevel()).isCloseTo(91.08, org.assertj.core.api.Assertions.within(1e-9));
+    }
+
+    @Test
+    void realStopHitAfterASplitStillAlertsAtTheScaledStop() {
+        market.put("AAPL", obs(D1, 98, 97, "WATCHLIST", false));
+        service.add("AAPL");
+        market.put("AAPL", adjusted(D2, 9.9, 9.5, 9.8));
+        service.check();
+        market.put("AAPL", new Observation(D3, 9.15, 9.1, "WATCHLIST", false, 10.0, 9.0, Map.of(D2, 9.9)));
+
+        assertThat(service.check().alerts()).isEqualTo(1);
+        assertThat(service.alerts(false).get(0).message()).isEqualTo("Stop hit: daily low 9.10 touched stop 9.20");
+        assertThat(service.list().get(0).stopHitOn()).isEqualTo(D3);
+    }
+
+    @Test
+    void roundingDifferencesDoNotMoveTheStop() {
+        market.put("AAPL", obs(D1, 98, 97, "WATCHLIST", false));
+        service.add("AAPL");
+        market.put("AAPL", adjusted(D2, 99, 98, 98.004));
+
+        service.check();
+        assertThat(service.list().get(0).stopLevel()).isEqualTo(92.0);
+    }
 }
