@@ -25,7 +25,8 @@ class AlpacaExecutorSharingTest {
         AppConfig cfg = new AppConfig();
         ResilientExecutor shared = cfg.alpacaExecutor(data);
 
-        ProviderGateway gateway = cfg.providerGateway(data, Clock.systemUTC(), shared);
+        ProviderGateway gateway = cfg.providerGateway(data, Clock.systemUTC(), shared,
+                cfg.secExecutor(data), null);
         Object scanUniverse = cfg.universeProvider(data, new ScanProperties(), Clock.systemUTC(), shared);
         Object ingestionUniverse = AppConfig.alpacaUniverse(data,
                 new AlpacaUniverseProvider.Selection(null, null, 100, 200), shared);

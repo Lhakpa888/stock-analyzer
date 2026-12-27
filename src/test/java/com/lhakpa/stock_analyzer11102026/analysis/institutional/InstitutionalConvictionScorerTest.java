@@ -52,4 +52,19 @@ class InstitutionalConvictionScorerTest {
         assertThat(s.points()).isLessThan(50);
         assertThat(s.warnings()).anyMatch(w -> w.contains("does not imply"));
     }
+
+    @Test
+    void loadedDataWithNoTrackedHoldersScoresZeroWithAReasonNotInsufficient() {
+        HoldingsSummary none = new HoldingsSummary("T", AS_OF.minusDays(50), AS_OF.minusDays(5), List.of(), null);
+        ComponentScore s = scorer.score(none, AS_OF);
+        assertThat(s.points()).isZero();
+        assertThat(s.status()).isNotEqualTo(ComponentScore.Status.INSUFFICIENT_DATA);
+        assertThat(s.evidence()).anyMatch(e -> e.contains("No tracked manager"));
+    }
+
+    @Test
+    void holdingsFiledAfterTheAnalysisDateAreNotVisible() {
+        HoldingsSummary future = new HoldingsSummary("T", AS_OF.minusDays(10), AS_OF.plusDays(3), List.of(), null);
+        assertThat(scorer.score(future, AS_OF).status()).isEqualTo(ComponentScore.Status.INSUFFICIENT_DATA);
+    }
 }

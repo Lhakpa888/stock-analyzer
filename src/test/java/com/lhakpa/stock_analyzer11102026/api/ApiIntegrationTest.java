@@ -211,4 +211,25 @@ class ApiIntegrationTest {
         mvc.perform(delete("/api/v1/watchlist/NVDA")).andExpect(status().isNoContent());
         mvc.perform(delete("/api/v1/watchlist/NVDA")).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void managersListSeedsAndRefuseLoadingInDemoMode() throws Exception {
+        mvc.perform(get("/api/v1/managers"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.cik == '0001067983')].name").value("Berkshire Hathaway Inc"));
+        mvc.perform(get("/api/v1/managers/load-status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value(false));
+        mvc.perform(post("/api/v1/managers/load"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accepted").value(false))
+                .andExpect(jsonPath("$.reason", notNullValue()));
+        mvc.perform(post("/api/v1/managers").contentType("application/json").content("{\"cik\":\"1336528\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/managers/0001067983/holdings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(delete("/api/v1/managers/0001167483")).andExpect(status().isNoContent());
+        mvc.perform(delete("/api/v1/managers/0001167483")).andExpect(status().isBadRequest());
+    }
 }

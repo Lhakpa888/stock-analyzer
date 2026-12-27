@@ -269,6 +269,14 @@ class CanSlimComponentsTest {
         }
 
         @Test
+        void loadedDataWithNoTrackedHoldersScoresZeroNotInsufficient() {
+            ComponentScore s = i.score(with(holdings(LocalDate.of(2026, 11, 1))));
+            assertThat(s.status()).isNotEqualTo(Status.INSUFFICIENT_DATA);
+            assertThat(s.points()).isZero();
+            assertThat(s.warnings()).anyMatch(w -> w.contains("No tracked managers report"));
+        }
+
+        @Test
         void filingAfterAsOfDateIsIgnored() {
             ComponentScore s = i.score(with(holdings(LocalDate.of(2026, 12, 1), Change.NEW, Change.NEW, Change.NEW)));
             assertThat(s.status()).isEqualTo(Status.INSUFFICIENT_DATA);
