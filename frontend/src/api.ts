@@ -231,15 +231,28 @@ export interface BacktestResult {
   profitFactor: number | null; buyHoldReturnPct: number | null; notes: string[];
 }
 
+export interface BacktestAggregate {
+  symbolsTested: number; totalTrades: number; winRatePct: number | null;
+  avgReturnPct: number | null; avgR: number | null;
+  equalWeightReturnPct: number | null; avgBuyHoldReturnPct: number | null;
+  profitFactor?: number | null;
+}
+
+export interface BacktestWindow { from: ApiDate; to: ApiDate; stats: BacktestAggregate }
+
+export interface BacktestSplit {
+  cutoff: ApiDate | null; inSample: BacktestAggregate | null; outOfSample: BacktestAggregate | null;
+  purgedTrades: number; oosCi95LoPct: number | null; oosCi95HiPct: number | null;
+  oosEvidence: string | null; windows: BacktestWindow[]; windowSummary: string | null;
+}
+
 export interface BacktestReport {
   strategy: string; from: string; to: string;
   results: BacktestResult[];
   skipped: { symbol: string; reason: string }[];
-  aggregate: {
-    symbolsTested: number; totalTrades: number; winRatePct: number | null;
-    avgReturnPct: number | null; avgR: number | null;
-    equalWeightReturnPct: number | null; avgBuyHoldReturnPct: number | null;
-  };
+  aggregate: BacktestAggregate;
+  inSample?: BacktestAggregate | null; outOfSample?: BacktestAggregate | null;
+  split?: BacktestSplit | null;
   notes: string[];
 }
 
@@ -319,14 +332,8 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `${r.status}`);
     return r.json() as Promise<PaperPosition>;
   },
-  closePaperPosition: async (id: number) => {
-    const r = await fetch(`/api/v1/paper/positions/${id}/close`, { method: 'POST' });
-    return r.json() as Promise<PaperPosition>;
-  },
-  refreshPaper: async () => {
-    const r = await fetch('/api/v1/paper/refresh', { method: 'POST' });
-    return r.json() as Promise<{ closed: number }>;
-  },
+  closePaperPosition: (id: number) => send<PaperPosition>(`/api/v1/paper/positions/${id}/close`, 'POST'),
+  refreshPaper: () => send<{ closed: number }>('/api/v1/paper/refresh', 'POST'),
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
   patternStudy: (symbols?: string, limit?: number) =>
     get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),
@@ -356,11 +363,11 @@ export const api = {
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     return r.json() as Promise<ValidationJobView>;
   },
-  backtest: async (strategy: string, symbols: string[]) => {
+  backtest: async (strategy: string, symbols: string[], oosFrom?: string) => {
     const r = await fetch('/api/v1/backtests', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ strategy, symbols }),
+      body: JSON.stringify(oosFrom ? { strategy, symbols, oosFrom } : { strategy, symbols }),
     });
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     return r.json() as Promise<BacktestReport>;

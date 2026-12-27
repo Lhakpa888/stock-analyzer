@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
 import { api, type BacktestReport } from '../api';
+import OutOfSample from '../components/OutOfSample';
 
 export default function BacktestView() {
   const [strategies, setStrategies] = useState<string[]>([]);
   const [strategy, setStrategy] = useState('breakout');
   const [symbols, setSymbols] = useState('');
+  const [oosFrom, setOosFrom] = useState('');
   const [report, setReport] = useState<BacktestReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,7 +20,7 @@ export default function BacktestView() {
     setBusy(true); setError(null);
     try {
       const list = symbols.trim() ? symbols.split(',').map((s) => s.trim()).filter(Boolean) : [];
-      setReport(await api.backtest(strategy, list));
+      setReport(await api.backtest(strategy, list, oosFrom || undefined));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -37,6 +39,11 @@ export default function BacktestView() {
           </select>
           <input className="ticker" style={{ width: 320 }} placeholder="Symbols (blank = all stored stocks)"
             value={symbols} onChange={(e) => setSymbols(e.target.value)} />
+          <label className="small muted">
+            Hold out after{' '}
+            <input type="date" aria-label="Hold out after" value={oosFrom}
+              onChange={(e) => setOosFrom(e.target.value)} />
+          </label>
         </div>
         <button className="action" onClick={run} disabled={busy}>{busy ? 'Running…' : 'Run backtest'}</button>
       </div>
@@ -56,6 +63,14 @@ export default function BacktestView() {
               <div className="value">{a.avgBuyHoldReturnPct != null ? `${a.avgBuyHoldReturnPct}%` : '—'}</div>
               <div className="label">Avg buy-hold baseline</div>
             </div>
+          </div>
+          <div className="panel">
+            <h2>Out-of-sample check</h2>
+            <OutOfSample all={a} inSample={report!.inSample} outOfSample={report!.outOfSample}
+              cutoff={report!.split?.cutoff} purgedTrades={report!.split?.purgedTrades}
+              oosCi95LoPct={report!.split?.oosCi95LoPct} oosCi95HiPct={report!.split?.oosCi95HiPct}
+              oosEvidence={report!.split?.oosEvidence} windows={report!.split?.windows}
+              windowSummary={report!.split?.windowSummary} />
           </div>
           <div className="panel">
             <h2>Per-symbol results {report && <span className="small muted">· {report.from} → {report.to}</span>}</h2>

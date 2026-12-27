@@ -13,8 +13,13 @@ export default function PaperView() {
 
   const open = async () => {
     setError(null); setMessage(null);
+    const n = Number(shares.trim());
+    if (!shares.trim() || !Number.isFinite(n) || n <= 0) {
+      setError('Shares must be a number greater than 0');
+      return;
+    }
     try {
-      await api.openPaperPosition(symbol, parseFloat(shares));
+      await api.openPaperPosition(symbol, n);
       setMessage(`Opened ${symbol.toUpperCase()}`);
       setSymbol('');
       load();
@@ -22,12 +27,21 @@ export default function PaperView() {
   };
 
   const refresh = async () => {
-    const r = await api.refreshPaper();
-    setMessage(`Refresh: ${r.closed} position${r.closed === 1 ? '' : 's'} closed by rules`);
-    load();
+    setError(null); setMessage(null);
+    try {
+      const r = await api.refreshPaper();
+      setMessage(`Refresh: ${r.closed} position${r.closed === 1 ? '' : 's'} closed by rules`);
+      load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
-  const close = async (id: number) => { await api.closePaperPosition(id); load(); };
+  const close = async (id: number) => {
+    setError(null); setMessage(null);
+    try {
+      await api.closePaperPosition(id);
+      load();
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
 
   const open_ = positions.filter((p) => p.status === 'OPEN');
   const closed = positions.filter((p) => p.status === 'CLOSED');
