@@ -5,7 +5,7 @@
 An intelligent stock research and quantitative trading platform designed to discover, analyze, validate, and simulate trading opportunities using data-driven strategies.
 
 ## Technology Stack
-- **Backend:** Java, Spring Boot
+- **Backend:** Java 22, Spring Boot 4.1
 - **Frontend:** React, TypeScript, Vite
 - **Database:** PostgreSQL
 - **Market Data:** Alpaca API
@@ -28,10 +28,86 @@ An intelligent stock research and quantitative trading platform designed to disc
 - Statistical confidence and risk analysis
 
 ### Trading Simulation
-- Alpaca paper-trading integration
+- Simulated paper trading on an internal ledger (no orders are ever sent to Alpaca or any broker)
 - Strategy performance tracking
 - Risk management
 - Trade entry and exit evaluation
+
+## Setup
+
+### Requirements
+
+- **JDK 22.** The Gradle toolchain asks for Java 22. `gradle.properties` points Gradle at `/Applications/jdk-22.0.1.jdk/Contents/Home`; on another machine Gradle skips that path and uses the JDK 22 on your `JAVA_HOME` or `PATH`.
+- **Node.js** 20.19+ or 22.12+ (for the frontend).
+- **PostgreSQL**, running locally on port 5432.
+
+### Database
+
+Create the database once:
+
+```bash
+createdb stockradar
+```
+
+The backend connects to `jdbc:postgresql://localhost:5432/stockradar` as your operating-system user with no password. Flyway creates the tables on the first start. To use other settings, set `DB_URL`, `DB_USER`, `DB_PASSWORD` (and `DB_DRIVER`) in the environment or in `secret.env`. Tests never use this database; they run on an in-memory H2 database.
+
+### Settings and secrets
+
+```bash
+cp secret.env.example secret.env
+```
+
+`secret.env` is gitignored and read from the folder you start the backend in. Real environment variables win over it. Never commit real keys.
+
+- **DEMO mode** (the default when `DATA_MODE` isn't set): fully synthetic data, no keys and no network for prices. Good for trying the app.
+- **LIVE mode** (`DATA_MODE=LIVE`, as in the example file): real data from Alpaca and SEC EDGAR. Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` (paper-account keys are fine: the app only reads data), `ALPACA_FEED` (`iex` is free, `sip` is the paid full feed) and `SEC_USER_AGENT` (must include a contact e-mail, per SEC policy).
+
+Other useful settings, all optional: `SCAN_UNIVERSE` (default `ALPACA_LIQUID`; or `SP500`, `NASDAQ100`, `NASDAQ_ALL`, `NASDAQ_ETFS`, `ETFS`, `ALL` once universes are refreshed), `SCAN_UNIVERSE_MAX` (default 250, 0 = no cap), `SCAN_PRICE_FILTER_ENABLED` / `SCAN_MIN_PRICE` / `SCAN_MAX_PRICE` (default $20 to $50), `INGESTION_ENABLED` (scheduled price download, default off), `INGESTION_SYMBOLS`, `INGESTION_UNIVERSE_SIZE`. See `src/main/resources/application.properties` for the full list.
+
+### Run it
+
+Backend (port 8080):
+
+```bash
+./gradlew bootRun
+```
+
+Frontend (port 5173, proxies `/api` to the backend):
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Then open http://localhost:5173.
+
+### First run in LIVE mode
+
+1. Refresh the stock universes (symbol master and index members):
+
+   ```bash
+   curl -X POST localhost:8080/api/v1/universes/refresh
+   ```
+
+2. Download price history. Use the **Ingestion** tab, or:
+
+   ```bash
+   curl -X POST "localhost:8080/api/v1/ingestion/runs"                 # benchmarks + INGESTION_SYMBOLS (+ liquid stocks if INGESTION_UNIVERSE_SIZE > 0)
+   curl -X POST "localhost:8080/api/v1/ingestion/runs?symbols=AAPL,MSFT" # specific symbols
+   ```
+
+   Price download is only available in LIVE mode.
+
+3. Run a scan from the **Radar** tab (**Run scan**). A scheduled scan also runs after the US close on weekdays.
+
+### Tests
+
+```bash
+./gradlew clean test bootJar             # backend tests (H2) and the runnable jar
+cd frontend && npm run lint && npm test && npm run build   # frontend lint, unit tests, build
+cd frontend && npm run test:e2e          # Playwright, needs the backend on :8080 and the frontend on :5173
+```
 
 ## Development Roadmap
 

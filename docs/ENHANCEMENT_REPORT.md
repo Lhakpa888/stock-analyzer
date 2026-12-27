@@ -81,7 +81,7 @@ Spring Boot + React architecture; nothing was rebuilt.
 ## How to run
 
 ```bash
-# backend (needs ALPACA_KEY_ID/ALPACA_SECRET_KEY for live data)
+# backend (live data needs ALPACA_API_KEY/ALPACA_API_SECRET, e.g. in secret.env)
 ./gradlew bootRun
 # one-time universe bootstrap (master + index constituents)
 curl -X POST localhost:8080/api/v1/universes/refresh

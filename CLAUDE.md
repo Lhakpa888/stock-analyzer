@@ -19,8 +19,7 @@ conflict with generic global rules, these win for this project.
    `Indicators`) over creating a parallel one. Don't add error handling for
    states that can't happen. Provider failures already go through
    `ResilientExecutor` and `GlobalExceptionHandler`.
-3. **Surgical changes.** The working tree is full of uncommitted work. Touch
-   only the lines the task needs. Don't reformat, re-order imports, or
+3. **Surgical changes.** Touch only the lines the task needs. Don't reformat, re-order imports, or
    "modernize" nearby code, and don't edit applied Flyway migrations. Clean up
    only the orphans your own change creates. If you notice unrelated problems,
    mention them and leave them alone.
@@ -43,7 +42,7 @@ calibration, strategy backtest rollups) as resumable async jobs.
 
 - **Backend**: Java 22 (toolchain pinned in `gradle.properties` via
   `installations.paths`; bytecode major 66 — do NOT compile with an older JDK),
-  Spring Boot 3, `JdbcTemplate` (no JPA entities for hot paths; a few JPA
+  Spring Boot 4.1.2, `JdbcTemplate` (no JPA entities for hot paths; a few JPA
   repositories for scan persistence), Flyway, Caffeine cache.
 - **DB**: PostgreSQL `jdbc:postgresql://localhost:5432/stockradar` (live),
   H2 in-memory `MODE=PostgreSQL` (tests only — see Test isolation below).
@@ -81,13 +80,15 @@ src/main/java/com/lhakpa/stock_analyzer11102026/
 ├── universe/       SymbolMaster, UniverseCatalog, NasdaqTradedParser,
 │                   WikipediaConstituentsParser, UniverseRefreshService
 ├── paper/          PaperTradingService + PaperPositionStore (sim only — never live orders)
+├── watchlist/      WatchlistService + WatchlistStore (end-of-day checks, transition-only alerts)
 ├── persistence/    JPA entities/repos for analysis_run, scan_run, scan_candidate
 └── domain/         PriceBar, PriceSeries, FundamentalsSnapshot, Timeframe, enums
 
 src/main/resources/db/migration/   V1 analysis_run · V2 scan tables · V3 price_history
                                    V4 paper_position · V5 universe · V6 validation_job
+                                   V7 watchlist
 frontend/src/
-├── App.tsx         tab router: Radar · Analyze · Market · Backtest · Paper · Validate · Ingestion
+├── App.tsx         tab router: Radar · Analyze · Watchlist · Market · Backtest · Paper · Validate · Ingestion
 ├── api.ts          fetch wrappers (all /api/v1/*)
 ├── ErrorBoundary.tsx  per-tab isolation
 ├── views/          one per tab; AnalyzeView.test.tsx is a unit test (fixtures in __fixtures__/)
@@ -98,11 +99,13 @@ frontend/e2e/app.spec.ts   Playwright suite (12 tests: 7 tab smoke tests + 5 flo
 ## API surface (all under `/api/v1`)
 
 - `GET /stocks/{ticker}/analysis` · `/candles` · `/prices` · `/history` · `/stored-bars`
-- `GET /etfs/{ticker}/analysis` · `GET /candle/...` · `GET /meta`
+- `GET /etfs/{ticker}/analysis` · `GET /meta`
 - Radar/scans: `GET /radar` · `POST /scans` · `GET /scans` · `GET /scans/{id}` · `/scans/{id}/candidates`
-- Market: `GET /market/regime` · `GET /market/breadth`
+- Market: `GET /market/regime` · `GET /market/breadth` · `GET /market/sectors`
 - Backtest: `GET /backtests/strategies` · `POST /backtests`
-- Paper: `GET /paper/positions` · `POST /paper/positions` · `POST /positions/{id}/close` · `POST /paper/refresh`
+- Paper: `GET /paper/positions` · `POST /paper/positions` · `POST /paper/positions/{id}/close` · `POST /paper/refresh`
+- Watchlist: `GET /watchlist` · `POST /watchlist` · `DELETE /watchlist/{symbol}` · `POST /watchlist/check`
+  · `GET /watchlist/alerts` · `POST /watchlist/alerts/{id}/read` · `POST /watchlist/alerts/read-all`
 - Ingestion: `GET /ingestion/status` · `POST /ingestion/runs`
 - Universes: `GET /universes` · `GET /universes/{name}/symbols` · `POST /universes/refresh`
 - Validation: `POST /validation/jobs` · `GET /validation/jobs` · `GET /validation/jobs/{id}`
@@ -147,8 +150,8 @@ Job lifecycle in `ValidationJobService` / `ValidationJobStore`:
 ## Data providers & modes
 
 `DATA_MODE=DEMO` (default): fully deterministic synthetic data — no credentials,
-no network. `DATA_MODE=LIVE`: Alpaca `/v2` bars + assets (`ALPACA_KEY_ID`/
-`ALPACA_SECRET_KEY` via env — never hardcode), SEC EDGAR companyfacts
+no network. `DATA_MODE=LIVE`: Alpaca `/v2` bars + assets (`ALPACA_API_KEY`/
+`ALPACA_API_SECRET` via env or `secret.env` — never hardcode), SEC EDGAR companyfacts
 (`SEC_USER_AGENT` required by SEC policy). All provider calls go through
 `ResilientExecutor` (bounded retry + min-interval rate limiting — Alpaca ~310ms,
 SEC ~120ms). Provider failures are never cached; `ProviderUnavailableException`/
@@ -158,7 +161,7 @@ paper trading is simulated only.
 ## Testing
 
 ```bash
-./gradlew clean test          # backend — ~300 tests on H2 (isolated per test)
+./gradlew clean test          # backend — ~350 tests on H2 (isolated per test)
 cd frontend && npm test       # vitest unit tests
 cd frontend && npm run test:e2e   # Playwright (needs :5173 + :8080 running)
 cd frontend && npm run test:all
@@ -199,8 +202,8 @@ cd frontend && npm run test:all
   `UNFAVORABLE` regime → all 250 skipped, 0 candidates is correct.
 - `momentum_breakout` frequently yields 0 trades — strict by design (close>
   SMA50>200, clustered-resistance break, ≥1.2× rel-volume, non-UNFAVORABLE regime).
-- `GET /api/v1/etfs` + `/sectors` 404 — no such endpoints exist; frontend never
-  calls them (`/universes` + `/{ticker}/analysis` cover that data).
+- Bare `GET /api/v1/etfs` and `GET /api/v1/sectors` 404 — the real endpoints are
+  `GET /api/v1/etfs/{ticker}/analysis` and `GET /api/v1/market/sectors`.
 - Invalid ticker → 400 ProblemDetail (deliberate).
 
 ## Conventions
@@ -223,8 +226,3 @@ say "should pass".
   `ValidationJobStoreTest` pass, and every invariant above still holds.
 - UI flow changed → `npm run test:e2e`, if :5173 and :8080 are up. Otherwise
   say that e2e wasn't run.
-
-## Build state
-
-Working tree has uncommitted changes from the validation-work stream
-(git log head = `a660b68`). Do not commit unless asked.
