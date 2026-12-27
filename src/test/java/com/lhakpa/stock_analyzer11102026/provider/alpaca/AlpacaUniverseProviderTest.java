@@ -81,6 +81,36 @@ class AlpacaUniverseProviderTest {
     }
 
     @Test
+    void nameFilterMatchesWholeWordsSoRealCompaniesAreKept() {
+        expectAssets(
+                asset("NFLX", "Netflix, Inc. Common Stock", "NASDAQ", true, "active"),
+                asset("UNH", "UnitedHealth Group Incorporated Common Stock", "NYSE", true, "active"),
+                asset("UPS", "United Parcel Service, Inc. Class B Common Stock", "NYSE", true, "active"),
+                asset("UAL", "United Airlines Holdings, Inc. Common Stock", "NASDAQ", true, "active"),
+                asset("CYH", "Community Health Systems, Inc. Common Stock", "NYSE", true, "active"),
+                asset("BHF", "Brighthouse Financial, Inc. Common Stock", "NASDAQ", true, "active"),
+                asset("SPACW", "Spac Acquisition Corp - Warrants", "NASDAQ", true, "active"),
+                asset("SPACV", "Spac Acquisition Corp Warrant", "NASDAQ", true, "active"),
+                asset("SPACU", "Spac Acquisition Corp - Unit", "NASDAQ", true, "active"),
+                asset("SPACR", "Spac Acquisition Corp - Right", "NASDAQ", true, "active"),
+                asset("ABRP", "Arbor Realty 6.25% Series E Preferred Stock", "NYSE", true, "active"),
+                asset("NOTEZ", "Big Corp 5.25% Senior Notes due 2030", "NYSE", true, "active"),
+                asset("IWM", "iShares Russell 2000 ETF", "NYSE", true, "active"),
+                asset("TSM", "Taiwan Semiconductor Manufacturing Company Ltd. American Depositary Shares",
+                        "NYSE", true, "active"));
+        server.expect(requestTo(startsWith(DATA + "/v2/stocks/snapshots?")))
+                .andExpect(queryParam("symbols", "BHF,CYH,NFLX,UAL,UNH,UPS"))
+                .andRespond(withSuccess("{" + snap("BHF", 30, 1_000) + "," + snap("CYH", 30, 2_000) + ","
+                        + snap("NFLX", 30, 3_000) + "," + snap("UAL", 30, 4_000) + ","
+                        + snap("UNH", 30, 5_000) + "," + snap("UPS", 30, 6_000) + "}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(provider(10, 500, "k").tickers())
+                .containsExactly("UPS", "UNH", "UAL", "NFLX", "CYH", "BHF");
+        server.verify();
+    }
+
+    @Test
     void keepsPriceRangeRanksByDollarVolumeAndCaps() {
         expectAssets(
                 asset("LOW", "Low Price Inc", "NYSE", true, "active"),

@@ -332,14 +332,8 @@ export const api = {
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `${r.status}`);
     return r.json() as Promise<PaperPosition>;
   },
-  closePaperPosition: async (id: number) => {
-    const r = await fetch(`/api/v1/paper/positions/${id}/close`, { method: 'POST' });
-    return r.json() as Promise<PaperPosition>;
-  },
-  refreshPaper: async () => {
-    const r = await fetch('/api/v1/paper/refresh', { method: 'POST' });
-    return r.json() as Promise<{ closed: number }>;
-  },
+  closePaperPosition: (id: number) => send<PaperPosition>(`/api/v1/paper/positions/${id}/close`, 'POST'),
+  refreshPaper: () => send<{ closed: number }>('/api/v1/paper/refresh', 'POST'),
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
   patternStudy: (symbols?: string, limit?: number) =>
     get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),
