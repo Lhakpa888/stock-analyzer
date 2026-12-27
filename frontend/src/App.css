@@ -147,3 +147,13 @@ details[open] summary { margin-bottom: 8px; }
   .badge { border: 1px solid #888; }
   .card { border-color: #bbb; }
 }
+
+/* Pick Scoreboard: signed bars from a centre line, each with its value in text */
+.table-scroll { overflow-x: auto; }
+.board-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.board-bar-label { min-width: 150px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.board-bar-track { position: relative; flex: 1; min-width: 120px; height: 10px; background: #21262d; border-radius: 3px; }
+.board-bar-track::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--muted); }
+.board-bar-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.board-bar-fill.pos { background: var(--pass); }
+.board-bar-fill.neg { background: var(--fail); }

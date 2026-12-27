@@ -306,6 +306,9 @@ export const api = {
   regime: () => get<MarketRegime>('/api/v1/market/regime'),
   breadth: () => get<MarketBreadth>('/api/v1/market/breadth'),
   ingestionStatus: () => get<IngestionStatus>('/api/v1/ingestion/status'),
+  scoreboard: () => send<Scoreboard>('/api/v1/scoreboard', 'GET'),
+  scan: (id: number) => get<ScanRun>(`/api/v1/scans/${id}`),
+  scanCandidates: (id: number) => get<Candidate[]>(`/api/v1/scans/${id}/candidates`),
   triggerIngestion: async (symbols?: string) => {
     const q = symbols ? `?symbols=${encodeURIComponent(symbols)}` : '';
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
@@ -494,3 +497,57 @@ export interface WatchlistAlert {
   message: string; createdAt: string; readAt: string | null;
 }
 export interface WatchlistCheck { checked: number; failed: number; alerts: number; }
+
+// --- Pick Scoreboard (GET /api/v1/scoreboard): how past LIVE Radar picks did against the benchmark ---
+/** Percent values; aggregates are null below minSample (verdict TOO_EARLY_TO_TELL). */
+export interface HorizonStats {
+  horizon: number;
+  scored: number;
+  pending: number;
+  missing: number;
+  repeats: number;
+  avgReturnPct: number | null;
+  medianReturnPct: number | null;
+  avgBenchmarkReturnPct: number | null;
+  avgExcessPct: number | null;
+  excessCi95LoPct: number | null;
+  excessCi95HiPct: number | null;
+  pctBeatBenchmark: number | null;
+  verdict: string;
+}
+export interface ScoreboardOutcome {
+  horizon: number;
+  status: 'SCORED' | 'PENDING' | 'MISSING' | 'REPEAT';
+  entryDate: string | null;
+  exitDate: string | null;
+  entryPrice: number | null;
+  exitPrice: number | null;
+  returnPct: number | null;
+  benchmarkReturnPct: number | null;
+  excessPct: number | null;
+}
+export interface ScoreboardPick {
+  scanRunId: number;
+  ticker: string;
+  asOf: string;
+  state: string;
+  canSlimScore: number;
+  regime: string;
+  qualified: boolean;
+  hasReport: boolean;
+  outcomes: ScoreboardOutcome[];
+}
+export interface ScoreboardGroup { name: string; stats: HorizonStats[]; }
+export interface Scoreboard {
+  benchmark: string;
+  dataThrough: string | null;
+  horizons: number[];
+  minSample: number;
+  allPicks: HorizonStats[];
+  didNotQualify: HorizonStats[];
+  byState: ScoreboardGroup[];
+  byCanSlimBand: ScoreboardGroup[];
+  byRegime: ScoreboardGroup[];
+  picks: ScoreboardPick[];
+  notes: string[];
+}
