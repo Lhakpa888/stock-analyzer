@@ -1,5 +1,6 @@
 package com.lhakpa.stock_analyzer11102026.api;
 
+import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestEngine;
 import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,7 +25,8 @@ public class BacktestController {
         this.service = service;
     }
 
-    public record Request(List<String> symbols, String strategy, LocalDate from, LocalDate to) {
+    /** {@code oosFrom}: optional held-out boundary — trades entered on/after it are out-of-sample. */
+    public record Request(List<String> symbols, String strategy, LocalDate from, LocalDate to, LocalDate oosFrom) {
     }
 
     @GetMapping("/strategies")
@@ -36,6 +38,7 @@ public class BacktestController {
     @PostMapping
     @Operation(summary = "Run a backtest; empty symbols = all stored stocks except benchmarks")
     public BacktestService.Report run(@RequestBody Request req) {
-        return service.run(req.symbols(), req.strategy(), req.from(), req.to());
+        return service.run(req.symbols(), req.strategy(), req.from(), req.to(), BacktestService.DEFAULT_COST_BPS, 0,
+                BacktestEngine.Sizing.ALL_IN, 0, req.oosFrom());
     }
 }

@@ -32,6 +32,9 @@ public class PaperTradingService {
     }
 
     public PaperPosition open(String symbol, double shares) {
+        if (!(shares > 0) || Double.isInfinite(shares)) {
+            throw new IllegalArgumentException("shares must be a number greater than 0, got " + shares);
+        }
         String sym = symbol.trim().toUpperCase(Locale.ROOT);
         List<PriceBar> hist = bars.load(sym, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1));
         if (hist.isEmpty()) {
