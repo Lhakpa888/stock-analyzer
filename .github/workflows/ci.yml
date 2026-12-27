@@ -14,17 +14,16 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend tests (Gradle, JDK 22)
+    name: Backend tests (Gradle, JDK 21)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      # gradle.properties points the toolchain at a local macOS JDK path that
-      # doesn't exist here; Gradle skips it and uses this JDK 22 instead.
+      # The Gradle toolchain asks for Java 21 and finds this JDK through JAVA_HOME.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '22'
+          java-version: '21'
 
       - uses: gradle/actions/setup-gradle@v6
 
