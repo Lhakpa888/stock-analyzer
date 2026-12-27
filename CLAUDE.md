@@ -203,6 +203,16 @@ cd frontend && npm run test:all
   calls them (`/universes` + `/{ticker}/analysis` cover that data).
 - Invalid ticker → 400 ProblemDetail (deliberate).
 
+## Out-of-sample testing rule (backtests)
+
+- Backtest validation jobs hold out the last 30% of the data span by default (`oosFrom`,
+  resolved at submit like `devCutoff`). In-sample trades still open at the cutoff are purged.
+- Tune strategy settings (`ScoringProperties` thresholds, strategy constants) on in-sample
+  results only. Look at the out-of-sample rows once per change; a setting changed after
+  reading them makes that period in-sample.
+- Walk-forward windows (`BacktestService.WALK_FORWARD_WINDOWS`) only evaluate fixed rules
+  across time. Nothing is fitted per window.
+
 ## Conventions
 
 - Records + `var` in Java; minimal stream pipelines; JdbcTemplate for hot paths.

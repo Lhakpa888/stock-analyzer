@@ -130,6 +130,13 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.strategy").value("breakout"))
                 .andExpect(jsonPath("$.results").isArray())
                 .andExpect(jsonPath("$.notes", notNullValue()));
+
+        mvc.perform(post("/api/v1/backtests")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"strategy\":\"buyhold\",\"oosFrom\":\"2020-01-01\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.split.cutoff").value("2020-01-01"))
+                .andExpect(jsonPath("$.split.windows").isArray());
     }
 
     @Test
