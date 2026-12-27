@@ -27,6 +27,7 @@ import com.lhakpa.stock_analyzer11102026.domain.PriceSeries;
 import com.lhakpa.stock_analyzer11102026.domain.Timeframe;
 import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunEntity;
 import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository;
+import com.lhakpa.stock_analyzer11102026.provider.ProviderNotConfiguredException;
 import com.lhakpa.stock_analyzer11102026.provider.ProviderUnavailableException;
 import com.lhakpa.stock_analyzer11102026.provider.TickerNotFoundException;
 import com.lhakpa.stock_analyzer11102026.provider.support.DataQualityValidator;
@@ -119,7 +120,8 @@ public class AnalysisService {
             }
         }
 
-        FundamentalsSnapshot fundamentals = loadFundamentals(ticker, warnings).asOf(today);
+        String[] fundamentalsCause = new String[1];
+        FundamentalsSnapshot fundamentals = loadFundamentals(ticker, warnings, fundamentalsCause).asOf(today);
         if (fundamentals.source() != null && fundamentals.source().retrievedAt() != null) {
             sources.add(new AnalysisReport.SourceEntry("Fundamentals " + ticker, fundamentals.source()));
         }
@@ -146,6 +148,7 @@ public class AnalysisService {
         List<String> strengths = new ArrayList<>();
         List<String> weaknesses = new ArrayList<>();
         Set<String> unavailable = new LinkedHashSet<>();
+        Set<String> noSource = new LinkedHashSet<>();
         List<ComponentScore> all = new ArrayList<>(canSlim.components());
         all.add(techScore);
         all.add(conviction);
@@ -156,20 +159,27 @@ public class AnalysisService {
                 case INSUFFICIENT_DATA -> weaknesses.add(c.name() + ": insufficient data");
                 default -> { }
             }
-            c.missing().forEach(m -> unavailable.add(c.name() + " — " + m));
+            boolean noHoldingsSource = !gateway.institutionalConfigured()
+                    && (c.key().equals("I") || c == conviction);
+            for (String m : c.missing()) {
+                (noHoldingsSource || c.noSource().contains(m) ? noSource : unavailable).add(c.name() + " — " + m);
+            }
         }
         regime.missing().forEach(m -> unavailable.add("Market Direction — " + m));
         warnings.addAll(tech.warnings());
 
+        List<String> allMissing = new ArrayList<>(unavailable);
+        allMissing.addAll(noSource);
         AnalysisReport.Explanation explanation = explanations.generate(ticker, cls, canSlim, techScore, conviction, tech,
-                setup, regime, List.copyOf(unavailable));
+                setup, regime, List.copyOf(allMissing));
+        DataGap gap = DataGap.of(canSlim, techScore, tech, timeframe, fundamentalsCause[0], props);
         boolean synthetic = sources.stream().anyMatch(s -> s.info() != null && s.info().synthetic());
 
         DirectionalBias forecast = biasService.score(stockTf.bars(), tech, regime.regime(), clock);
         AnalysisReport report = new AnalysisReport(ticker, fundamentals.companyName(), timeframe, daily.last().date(),
                 clock.instant(), CALCULATION_VERSION, dataMode, synthetic, cls, canSlim, techScore, conviction,
                 health, canSlim.completenessPct(), tech, setup, regime, forecast, holdings, strengths, weaknesses,
-                List.copyOf(unavailable), warnings, sources, explanation, DISCLAIMER);
+                List.copyOf(unavailable), warnings, sources, explanation, DISCLAIMER, List.copyOf(noSource), gap);
 
         repository.save(new AnalysisRunEntity(ticker, timeframe.name(), cls.classification().name(), canSlim.total(),
                 techScore.points(), conviction.points(), canSlim.completenessPct(), regime.regime().name(), dataMode,
@@ -223,14 +233,22 @@ public class AnalysisService {
         }
     }
 
-    private FundamentalsSnapshot loadFundamentals(String ticker, List<String> warnings) {
+    /** {@code cause[0]} gets why earnings data is missing today, in the words a "Insufficient data" reason uses. */
+    private FundamentalsSnapshot loadFundamentals(String ticker, List<String> warnings, String[] cause) {
         try {
             return gateway.fundamentals(ticker);
+        } catch (ProviderNotConfiguredException e) {
+            warnings.add("Fundamentals unavailable: " + e.getMessage());
+            cause[0] = "SEC earnings data failed because " + e.setting() + " is not set";
+            return FundamentalsSnapshot.empty(ticker, e.getMessage());
         } catch (ProviderUnavailableException e) {
             warnings.add("Fundamentals unavailable: " + e.getMessage());
+            cause[0] = "SEC earnings data failed: " + e.getMessage();
             return FundamentalsSnapshot.empty(ticker, e.getMessage());
         } catch (TickerNotFoundException e) {
             warnings.add("No fundamentals found for " + ticker + " (e.g. ETF or non-SEC filer): " + e.getMessage());
+            cause[0] = "SEC has no earnings filings for " + ticker
+                    + " (usual for ETFs, funds and some foreign companies)";
             return FundamentalsSnapshot.empty(ticker, e.getMessage());
         }
     }

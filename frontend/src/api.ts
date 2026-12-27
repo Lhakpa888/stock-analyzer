@@ -13,6 +13,10 @@ export interface ScanRun {
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Analyzed stocks that lacked enough data, and the most common reason. Missing on older servers. */
+  insufficientDataCount?: number;
+  insufficientDataTopReason?: string | null;
+  insufficientDataTopCount?: number;
 }
 
 export interface Candidate {
@@ -162,7 +166,12 @@ export interface AnalysisReport {
   forecast: DirectionalBias | null;
   strengths: string[];
   weaknesses: string[];
+  /** Inputs whose source failed or had no figure today. */
   unavailableMetrics: string[];
+  /** Inputs the app has no source for at all. Missing on older saved reports. */
+  noSourceMetrics?: string[];
+  /** Why the stock is "Insufficient data", or null. */
+  dataGap?: DataGap | null;
   dataWarnings: string[];
   explanation: {
     summary: string;
@@ -193,6 +202,17 @@ export interface MarketBreadth {
   notes: string[];
 }
 
+export interface DataGap { cause: string; message: string; }
+
+/** The SEC data check: "set"/"not set" only, never the SEC_USER_AGENT value. */
+export interface SecCheck {
+  used: boolean;
+  userAgent?: 'set' | 'not set';
+  lastSuccessAt?: string | null;
+  lastError?: string | null;
+  lastErrorAt?: string | null;
+}
+
 export interface IngestionStatus {
   run: {
     available: boolean;
@@ -219,6 +239,7 @@ export interface IngestionStatus {
     lastAttemptAt: string | null;
     lastError: string | null;
   }[];
+  sec?: SecCheck;
 }
 
 export interface BacktestTrade {

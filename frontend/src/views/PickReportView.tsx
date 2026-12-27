@@ -250,6 +250,12 @@ function PickSection({ candidate, loaded }: { candidate: Candidate; loaded: Load
               <ul className="evidence">{r.unavailableMetrics.map((m) => <li key={m}>• {m}</li>)}</ul>
             </>
           )}
+          {(r.noSourceMetrics ?? []).length > 0 && (
+            <>
+              <p className="small"><strong>No source in this app</strong></p>
+              <ul className="evidence">{r.noSourceMetrics!.map((m) => <li key={m}>• {m}</li>)}</ul>
+            </>
+          )}
         </div>
       </div>
       <ScoreBreakdown components={r.canSlim.components} />

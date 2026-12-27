@@ -83,6 +83,7 @@ export default function AnalyzeView() {
               <button className="ghost" onClick={addToWatchlist}>Add to watchlist</button>
             </div>
           </div>
+          {report.dataGap && <p className="panel small" role="status">{report.dataGap.message}</p>}
           <div className="grid grid-3">
             <div className="panel">
               <h3>CAN SLIM</h3>
@@ -245,8 +246,14 @@ export default function AnalyzeView() {
               )}
               {report.unavailableMetrics.length > 0 && (
                 <details style={{ marginTop: 8 }}>
-                  <summary>Unavailable data ({report.unavailableMetrics.length})</summary>
+                  <summary>Missing today: source failed or had no figure ({report.unavailableMetrics.length})</summary>
                   <ul className="evidence">{report.unavailableMetrics.map((u, i) => <li key={i}>• {u}</li>)}</ul>
+                </details>
+              )}
+              {(report.noSourceMetrics ?? []).length > 0 && (
+                <details style={{ marginTop: 8 }}>
+                  <summary>No source in this app ({report.noSourceMetrics!.length})</summary>
+                  <ul className="evidence">{report.noSourceMetrics!.map((u, i) => <li key={i}>• {u}</li>)}</ul>
                 </details>
               )}
             </div>

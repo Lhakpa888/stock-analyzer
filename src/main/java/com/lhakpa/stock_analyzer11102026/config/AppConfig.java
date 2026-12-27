@@ -300,5 +300,10 @@ public class AppConfig {
         public String name() {
             return "SEC 13F (not yet implemented — Phase 3)";
         }
+
+        @Override
+        public boolean configured() {
+            return false;
+        }
     }
 }

@@ -56,4 +56,12 @@ public class ProviderGateway {
     public String institutionalProviderName() {
         return institutional.name();
     }
+
+    public boolean institutionalConfigured() {
+        return institutional.configured();
+    }
+
+    public java.util.Optional<com.lhakpa.stock_analyzer11102026.provider.SourceHealth.Snapshot> fundamentalsHealth() {
+        return fundamentals.health();
+    }
 }

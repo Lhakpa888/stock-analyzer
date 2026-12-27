@@ -1,5 +1,6 @@
 package com.lhakpa.stock_analyzer11102026.api;
 
+import com.lhakpa.stock_analyzer11102026.application.ProviderGateway;
 import com.lhakpa.stock_analyzer11102026.domain.PriceBar;
 import com.lhakpa.stock_analyzer11102026.ingestion.IngestionRunner;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
@@ -14,10 +15,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -27,10 +30,12 @@ public class IngestionController {
 
     private final IngestionRunner runner;
     private final PriceBarStore store;
+    private final ProviderGateway gateway;
 
-    public IngestionController(IngestionRunner runner, PriceBarStore store) {
+    public IngestionController(IngestionRunner runner, PriceBarStore store, ProviderGateway gateway) {
         this.runner = runner;
         this.store = store;
+        this.gateway = gateway;
     }
 
     @PostMapping("/ingestion/runs")
@@ -51,9 +56,22 @@ public class IngestionController {
     }
 
     @GetMapping("/ingestion/status")
-    @Operation(summary = "Current/last run and per-symbol checkpoints")
+    @Operation(summary = "Current/last run, per-symbol checkpoints, and the SEC data check")
     public Map<String, Object> status() {
-        return Map.of("run", runner.status(), "checkpoints", store.checkpoints());
+        return Map.of("run", runner.status(), "checkpoints", store.checkpoints(), "sec", secCheck());
+    }
+
+    /** Whether SEC_USER_AGENT is set ("set"/"not set", never the value) and the last SEC success and error. */
+    private Map<String, Object> secCheck() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        gateway.fundamentalsHealth().ifPresentOrElse(h -> {
+            out.put("used", true);
+            out.put("userAgent", h.configured() ? "set" : "not set");
+            out.put("lastSuccessAt", h.lastSuccessAt());
+            out.put("lastError", h.lastError());
+            out.put("lastErrorAt", h.lastErrorAt());
+        }, () -> out.put("used", false));
+        return out;
     }
 
     @GetMapping("/stocks/{ticker}/stored-bars")

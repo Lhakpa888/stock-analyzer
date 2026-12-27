@@ -26,7 +26,7 @@ public class LeadershipScorer implements CanSlimComponent {
         TechnicalSnapshot m = in.benchmark();
         if (m == null) {
             b.missing("Benchmark (S&P 500 proxy) price history");
-            b.missing("Industry peer comparison");
+            b.noSource("Industry peer comparison (no peer universe configured)");
             return b.build();
         }
         if (s.weightedPerformancePct() == null || m.weightedPerformancePct() == null) {
@@ -49,7 +49,7 @@ public class LeadershipScorer implements CanSlimComponent {
         compare(b, "3-month", s.perf3mPct(), m.perf3mPct(), m.symbol());
         compare(b, "6-month", s.perf6mPct(), m.perf6mPct(), m.symbol());
         compare(b, "12-month", s.perf12mPct(), m.perf12mPct(), m.symbol());
-        b.missing("Industry peer comparison (no peer universe configured)");
+        b.noSource("Industry peer comparison (no peer universe configured)");
         return b.build();
     }
 

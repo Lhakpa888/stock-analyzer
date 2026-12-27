@@ -53,6 +53,15 @@ public class ScanRunEntity {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    @Column(name = "insufficient_data_count", nullable = false)
+    private int insufficientDataCount;
+
+    @Column(name = "insufficient_data_top_reason", length = 500)
+    private String insufficientDataTopReason;
+
+    @Column(name = "insufficient_data_top_count", nullable = false)
+    private int insufficientDataTopCount;
+
     protected ScanRunEntity() {
     }
 
@@ -76,6 +85,14 @@ public class ScanRunEntity {
         this.finishedAt = finishedAt;
     }
 
+    /** Analyzed stocks that lacked enough data, and the most common reason with its count. */
+    public void dataGaps(int count, String topReason, int topCount) {
+        this.insufficientDataCount = count;
+        this.insufficientDataTopReason = topReason == null || topReason.length() <= 500 ? topReason
+                : topReason.substring(0, 500);
+        this.insufficientDataTopCount = topCount;
+    }
+
     public void fail(String message, Instant finishedAt) {
         this.status = Status.FAILED.name();
         this.errorMessage = message == null ? null : message.substring(0, Math.min(message.length(), 2000));
@@ -94,4 +111,7 @@ public class ScanRunEntity {
     public String getErrorMessage() { return errorMessage; }
     public Instant getStartedAt() { return startedAt; }
     public Instant getFinishedAt() { return finishedAt; }
+    public int getInsufficientDataCount() { return insufficientDataCount; }
+    public String getInsufficientDataTopReason() { return insufficientDataTopReason; }
+    public int getInsufficientDataTopCount() { return insufficientDataTopCount; }
 }

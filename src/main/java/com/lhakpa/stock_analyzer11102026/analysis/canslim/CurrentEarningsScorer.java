@@ -94,7 +94,7 @@ public class CurrentEarningsScorer implements CanSlimComponent {
         } else {
             b.missing("EPS acceleration (needs prior quarter's year-ago comparator)");
         }
-        b.missing("Earnings surprise vs consensus (no licensed estimates provider)");
+        b.noSource("Earnings surprise vs consensus (no licensed estimates provider)");
         return b.build();
     }
 
