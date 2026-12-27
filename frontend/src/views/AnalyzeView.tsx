@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type AnalysisReport, type ComponentScore, type HealthComponent } from '../api';
 import CandleChart from '../components/CandleChart';
 
@@ -19,8 +19,9 @@ function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
   );
 }
 
-export default function AnalyzeView() {
-  const [ticker, setTicker] = useState('');
+/** {@code initialTicker}: analyze this ticker on open, as when another tab links here. */
+export default function AnalyzeView({ initialTicker }: { initialTicker?: string } = {}) {
+  const [ticker, setTicker] = useState(initialTicker ?? '');
   const [analyzed, setAnalyzed] = useState<string | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +42,14 @@ export default function AnalyzeView() {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (!initialTicker) return;
+    const t = setTimeout(() => { void analyze(); }, 0); // run once on open, after the first render
+    return () => clearTimeout(t);
+    // the ticker is fixed for this view's life (App gives each linked ticker its own key)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const addToWatchlist = async () => {
     if (!report) return;

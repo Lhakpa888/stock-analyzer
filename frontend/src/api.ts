@@ -375,6 +375,8 @@ export const api = {
     return r.json() as Promise<ValidationJobView>;
   },
   /** Errors carry the server's message (e.g. a 400 for a bad setting). Missing settings keep the server defaults. */
+  momentumBacktest: () => send<MomentumResult>('/api/v1/backtests/momentum', 'GET'),
+  momentumTop: () => send<MomentumTop>('/api/v1/momentum/top', 'GET'),
   backtest: (strategy: string, symbols: string[], oosFrom?: string, settings?: BacktestSettings) =>
     send<BacktestReport>('/api/v1/backtests', 'POST',
       { strategy, symbols, ...(oosFrom ? { oosFrom } : {}), ...(settings ?? {}) }),
@@ -473,3 +475,59 @@ export interface WatchlistAlert {
   message: string; createdAt: string; readAt: string | null;
 }
 export interface WatchlistCheck { checked: number; failed: number; alerts: number; }
+
+// --- Monthly momentum (GET /api/v1/backtests/momentum, /api/v1/momentum/top). Percent values. ---
+export interface MomentumMetrics {
+  months: number;
+  yearlyReturnPct: number | null;
+  worstDropPct: number | null;
+  volatilityPct: number | null;
+  sharpe: number | null;
+  avgMonthlyTurnoverPct: number | null;
+  totalCostsPct: number | null;
+  pctMonthsAheadOfBenchmark: number | null;
+  pctTimeInCash: number | null;
+}
+export interface MomentumVersion {
+  name: string;
+  curve: { date: string; value: number }[];
+  all: MomentumMetrics;
+  inSample: MomentumMetrics;
+  outOfSample: MomentumMetrics;
+}
+export interface MomentumReport {
+  benchmark: string;
+  from: string | null;
+  to: string | null;
+  months: number;
+  inSampleMonths: number;
+  outOfSampleMonths: number;
+  outOfSampleFrom: string | null;
+  versions: MomentumVersion[];
+  verdict: string;
+  oosAvgMonthlyExcessPct: number | null;
+  oosExcessCi95LoPct: number | null;
+  oosExcessCi95HiPct: number | null;
+  monthsWithFewerThanTop: number;
+  stoppedTrading: { version: string; symbol: string; lastBar: string; soldAt: number }[];
+  notes: string[];
+}
+export interface MomentumHistory {
+  benchmarkFrom: string | null;
+  benchmarkTo: string | null;
+  benchmarkSessions: number;
+  stocks: number;
+  stocksWithFullHistory: number;
+  testableMonths: number;
+  lookbackYearsSetting: number;
+  notes: string[];
+}
+export interface MomentumResult { report: MomentumReport; history: MomentumHistory; }
+export interface MomentumTop {
+  date: string | null;
+  belowFilter: boolean;
+  benchmarkClose: number | null;
+  benchmarkSma: number | null;
+  eligible: number;
+  top: { rank: number; symbol: string; momentumPct: number; close: number; avgDollarVolume: number }[];
+}
