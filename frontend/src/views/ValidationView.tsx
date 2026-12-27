@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { formatDate } from '../format';
+import { formatDate, type ApiDate } from '../format';
+import OutOfSample from '../components/OutOfSample';
 import type {
   PatternStudyReport, BiasReport, ForwardStats, ValidationJobView,
-  UniverseCoverage, AblationRow,
+  UniverseCoverage, AblationRow, BacktestAggregate, BacktestWindow,
 } from '../api';
 
 const PAT_HORIZONS = ['5', '10', '21', '63'];
@@ -364,38 +365,15 @@ function AblationTable({ rows }: { rows: AblationRow[] }) {
 }
 
 function BacktestSummary({ result }: { result: Record<string, unknown> }) {
-  type Agg = { symbolsTested?: number; totalTrades?: number; winRatePct?: number | null;
-    avgReturnPct?: number | null; avgR?: number | null;
-    equalWeightReturnPct?: number | null; avgBuyHoldReturnPct?: number | null;
-    profitFactor?: number | null } | null;
-  const agg = result.aggregate as Agg;
-  const is = result.inSample as Agg;
-  const oos = result.outOfSample as Agg;
-  const row = (label: string, a: Agg) => a && (
-    <tr key={label}>
-      <td>{label}</td>
-      <td className="num">{a.totalTrades ?? '—'}</td>
-      <td className="num">{fmt(a.winRatePct)}%</td>
-      <td className="num">{fmt(a.avgReturnPct)}%</td>
-      <td className="num">{fmt(a.avgR)}</td>
-      <td className="num">{fmt(a.profitFactor)}</td>
-      <td className="num">{fmt(a.equalWeightReturnPct)}%</td>
-      <td className="num">{fmt(a.avgBuyHoldReturnPct)}%</td>
-    </tr>
-  );
+  type Agg = BacktestAggregate | null;
   return (
     <>
-      <table>
-        <thead>
-          <tr><th>Segment</th><th>Trades</th><th>Win</th><th>Avg ret</th>
-            <th>Avg R</th><th>PF</th><th>EqWt ret</th><th>BuyHold</th></tr>
-        </thead>
-        <tbody>
-          {row('All', agg)}
-          {row('In-sample', is)}
-          {row('Out-of-sample', oos)}
-        </tbody>
-      </table>
+      <OutOfSample all={result.aggregate as Agg} inSample={result.inSample as Agg}
+        outOfSample={result.outOfSample as Agg} cutoff={result.oosFrom as ApiDate | null}
+        purgedTrades={result.purgedTrades as number | null}
+        oosCi95LoPct={result.oosCi95LoPct as number | null} oosCi95HiPct={result.oosCi95HiPct as number | null}
+        oosEvidence={result.oosEvidence as string | null} windows={result.windows as BacktestWindow[] | null}
+        windowSummary={result.windowSummary as string | null} />
       <p className="small muted">
         {(result.symbolsWithResults as number) ?? 0} symbols with results ·
         {' '}{Object.keys((result.failedSymbols as Record<string, string>) ?? {}).length} failed ·
