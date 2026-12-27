@@ -44,6 +44,8 @@ public class ScanService {
     private final com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master;
     private final com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars;
     private final java.util.concurrent.atomic.AtomicBoolean scanning = new java.util.concurrent.atomic.AtomicBoolean();
+    private final PickReportStore pickReports;
+    private final tools.jackson.databind.json.JsonMapper json = tools.jackson.databind.json.JsonMapper.builder().build();
 
     public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
@@ -72,6 +74,16 @@ public class ScanService {
                        com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                        Clock clock, String dataMode) {
+        this(analysis, universe, catalog, master, bars, null, scan, scoring, runs, candidates, clock, dataMode);
+    }
+
+    public ScanService(AnalysisService analysis, UniverseProvider universe,
+                       com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
+                       com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
+                       com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars, PickReportStore pickReports,
+                       ScanProperties scan, ScoringProperties scoring, ScanRunRepository runs,
+                       ScanCandidateRepository candidates, Clock clock, String dataMode) {
+        this.pickReports = pickReports;
         this.master = master;
         this.bars = bars;
         this.analysis = analysis;
@@ -131,6 +143,7 @@ public class ScanService {
         int analyzed = 0;
         int skipped = 0;
         List<ScanCandidateEntity> found = new ArrayList<>();
+        java.util.Map<String, AnalysisService.Analysis> pickInputs = new java.util.HashMap<>();
         String universeName = scan.getUniverse() == null || scan.getUniverse().isBlank()
                 ? com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog.ALPACA_LIQUID
                 : scan.getUniverse().trim().toUpperCase(java.util.Locale.ROOT);
@@ -147,7 +160,8 @@ public class ScanService {
 
             for (String ticker : tickers) {
                 try {
-                    AnalysisReport report = analysis.analyze(ticker, Timeframe.DAILY);
+                    AnalysisService.Analysis detailed = analysis.analyzeWithInputs(ticker, Timeframe.DAILY);
+                    AnalysisReport report = detailed.report();
                     analyzed++;
                     Optional<OpportunityAssessment> a = classifier.classify(report);
                     if (a.isEmpty()) {
@@ -163,6 +177,7 @@ public class ScanService {
                         continue;
                     }
                     found.add(toCandidate(run.getId(), report, a.get()));
+                    pickInputs.put(report.ticker(), detailed);
                 } catch (RuntimeException e) {
                     skipped++;
                     log.warn("scan ticker={} failed: {}", ticker, e.getMessage());
@@ -175,6 +190,7 @@ public class ScanService {
                 found.set(i, withRank(found.get(i), i + 1));
             }
             candidates.saveAll(found);
+            savePickReports(run.getId(), found, pickInputs);
             run.complete(tickers.size(), analyzed, found.size(), skipped, clock.instant());
             log.info("scan run={} trigger={} universe={} analyzed={} candidates={} skipped={}", run.getId(), trigger,
                     tickers.size(), analyzed, found.size(), skipped);
@@ -232,6 +248,29 @@ public class ScanService {
         String type = master == null ? null
                 : master.find(e.getTicker()).map(m -> m.assetType().name()).orElse(null);
         return CandidateView.from(e, type);
+    }
+
+    /** The saved Pick Report JSON for one candidate, or empty for scans that ran before reports were saved. */
+    public Optional<String> pickReport(Long runId, String ticker) {
+        return pickReports == null ? Optional.empty()
+                : pickReports.find(runId, ticker.trim().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    /** Best effort: a snapshot that cannot be built or saved is logged and never fails the scan or its candidate. */
+    private void savePickReports(Long runId, List<ScanCandidateEntity> saved,
+                                 java.util.Map<String, AnalysisService.Analysis> inputs) {
+        if (pickReports == null) {
+            return;
+        }
+        java.time.LocalDate scanDate = java.time.LocalDate.now(clock);
+        for (ScanCandidateEntity c : saved) {
+            try {
+                PickReportSnapshot snap = PickReportSnapshot.of(runId, scanDate, inputs.get(c.getTicker()));
+                pickReports.save(runId, c.getTicker(), json.writeValueAsString(snap), clock.instant());
+            } catch (RuntimeException e) {
+                log.warn("scan run={} ticker={} pick report not saved: {}", runId, c.getTicker(), e.getMessage());
+            }
+        }
     }
 
     public List<ScanRunView> recentRuns() {
