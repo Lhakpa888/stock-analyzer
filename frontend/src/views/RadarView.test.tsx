@@ -74,3 +74,21 @@ describe('RadarView Run scan', () => {
     expect(screen.getByText('AMD')).toBeInTheDocument();
   });
 });
+
+describe('RadarView Pick Report', () => {
+  it('opens the report from View report and goes back', async () => {
+    const radar: Radar = { run: run(1, 'COMPLETED'), regime: null, candidates: [amd], latest: null };
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes('/report')) {
+        return { ok: false, status: 404, statusText: 'Not Found', json: async () => ({ detail: 'No saved report for AMD in scan #1.' }) };
+      }
+      return { ok: true, status: 200, statusText: 'OK', json: async () => radar };
+    }) as unknown as typeof fetch;
+    render(<RadarView />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View report' }));
+    expect(await screen.findByText(/Pick Report · scan #1/)).toBeInTheDocument();
+    expect(await screen.findByText('No saved report for AMD in scan #1.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Radar' }));
+    expect(await screen.findByRole('button', { name: 'View report' })).toBeInTheDocument();
+  });
+});

@@ -289,6 +289,16 @@ export const api = {
   scans: () => get<ScanRun[]>('/api/v1/scans'),
   /** 409 when a scan is already running; the error carries the server's message. */
   triggerScan: () => send<ScanRun>('/api/v1/scans', 'POST'),
+  pickReport: async (runId: number, ticker: string): Promise<PickReportResult> => {
+    const r = await fetch(`/api/v1/scans/${runId}/candidates/${encodeURIComponent(ticker)}/report`);
+    let body: unknown = null;
+    try { body = await r.json(); } catch { /* non-JSON error body */ }
+    if (r.status === 404) {
+      return { status: 'missing', message: (body as { detail?: string } | null)?.detail ?? 'No saved report for this pick.' };
+    }
+    if (!r.ok) throw new Error((body as { detail?: string } | null)?.detail || `${r.status} ${r.statusText}`);
+    return { status: 'ok', data: body as PickReport };
+  },
   analysis: (ticker: string) =>
     get<AnalysisReport>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/analysis`),
   candles: (ticker: string, limit = 300) =>
@@ -383,6 +393,30 @@ export interface CandleAnalysis {
   patterns: InterpretedPattern[];
 }
 export interface CandleResponse { ticker: string; candles: Candle[]; analysis: CandleAnalysis | null; }
+
+// --- Pick Report (GET /api/v1/scans/{id}/candidates/{ticker}/report): what the scan saw that day ---
+export interface PickReport {
+  scanRunId: number;
+  ticker: string;
+  scanDate: string;
+  report: AnalysisReport & {
+    technical: { lastClose: number | null; high52w: number | null; low52w: number | null };
+  };
+  /** Last ~300 daily bars the scan analyzed; the moving averages are aligned index-by-index with them. */
+  bars: Candle[];
+  maShortPeriod: number;
+  maMidPeriod: number;
+  maLongPeriod: number;
+  smaShort: (number | null)[];
+  smaMid: (number | null)[];
+  smaLong: (number | null)[];
+  benchmarkSymbol: string | null;
+  benchmark: { date: string; close: number | null }[];
+  quarters: { periodEnd: string; filed: string | null; eps: number | null; revenue: number | null }[];
+}
+
+/** `missing` = the scan ran before reports were saved (HTTP 404, with the server's message). */
+export type PickReportResult = { status: 'ok'; data: PickReport } | { status: 'missing'; message: string };
 
 // --- historical signal validation (GET /api/v1/validation/*) ---
 export interface ForwardStats {

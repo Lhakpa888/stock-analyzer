@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createChart,
   CandlestickSeries,
@@ -8,7 +8,7 @@ import {
   type IChartApi,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import { api, type CandleResponse } from '../api';
+import { api, type Candle, type CandleResponse } from '../api';
 
 const toTime = (date: string) => Math.floor(new Date(date + 'T00:00:00Z').getTime() / 1000) as UTCTimestamp;
 
@@ -23,16 +23,36 @@ function smaLine(candles: CandleResponse['candles'], n: number) {
   return out;
 }
 
-/** Interactive OHLCV chart: candles, volume, SMA20/50/200, S/R price lines, pattern markers. */
-export default function CandleChart({ ticker }: { ticker: string }) {
+/** Saved bars (e.g. a Pick Report snapshot) to draw instead of fetching stored candles. */
+export interface SavedChart {
+  candles: Candle[];
+  /** Moving averages aligned index-by-index with `candles`; computed from the candles when absent. */
+  sma?: { short: (number | null)[]; mid: (number | null)[]; long: (number | null)[] };
+  /** Labeled horizontal lines, e.g. entry, stop and targets. */
+  priceLines?: { price: number; title: string; color: string }[];
+}
+
+const alignedLine = (candles: Candle[], values: (number | null)[]) =>
+  candles.flatMap((c, i) => (values[i] == null ? [] : [{ time: toTime(c.date), value: values[i] as number }]));
+
+/**
+ * Interactive OHLCV chart: candles, volume, SMA20/50/200, S/R price lines, pattern markers.
+ * With `saved` it draws those bars as given and never fetches (the Analyze tab passes only `ticker`).
+ */
+export default function CandleChart({ ticker, saved, title, summary }:
+  { ticker: string; saved?: SavedChart; title?: string; summary?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
-  const [data, setData] = useState<CandleResponse | null>(null);
-  const [state, setState] = useState<'idle' | 'loading' | 'error' | 'empty'>('idle');
+  const [fetched, setData] = useState<CandleResponse | null>(null);
+  const [fetchState, setState] = useState<'idle' | 'loading' | 'error' | 'empty'>('idle');
   const [selected, setSelected] = useState<string | null>(null);
+  const savedData = useMemo<CandleResponse | null>(
+    () => (saved ? { ticker, candles: saved.candles, analysis: null } : null), [saved, ticker]);
+  const data = saved ? savedData : fetched;
+  const state = saved ? (saved.candles.length ? 'idle' : 'empty') : fetchState;
 
   useEffect(() => {
-    if (!ticker) return;
+    if (!ticker || saved) return;
     setState('loading');
     setData(null);
     api.candles(ticker)
@@ -42,7 +62,7 @@ export default function CandleChart({ ticker }: { ticker: string }) {
         setState(n ? 'idle' : 'empty');
       })
       .catch(() => setState('error'));
-  }, [ticker]);
+  }, [ticker, saved]);
 
   useEffect(() => {
     if (!ref.current || !data || data.candles.length === 0) return;
@@ -76,14 +96,18 @@ export default function CandleChart({ ticker }: { ticker: string }) {
       color: c.close >= c.open ? 'rgba(46,160,67,0.4)' : 'rgba(248,81,73,0.4)',
     })));
 
+    const sma = saved?.sma;
     const s20 = chart.addSeries(LineSeries, { color: '#58a6ff', lineWidth: 1, priceLineVisible: false });
-    s20.setData(smaLine(data.candles, 20));
+    s20.setData(sma ? alignedLine(data.candles, sma.short) : smaLine(data.candles, 20));
     const s50 = chart.addSeries(LineSeries, { color: '#d29922', lineWidth: 1, priceLineVisible: false });
-    s50.setData(smaLine(data.candles, 50));
-    if (data.candles.length >= 200) {
+    s50.setData(sma ? alignedLine(data.candles, sma.mid) : smaLine(data.candles, 50));
+    if (sma || data.candles.length >= 200) {
       const s200 = chart.addSeries(LineSeries, { color: '#a371f7', lineWidth: 1, priceLineVisible: false });
-      s200.setData(smaLine(data.candles, 200));
+      s200.setData(sma ? alignedLine(data.candles, sma.long) : smaLine(data.candles, 200));
     }
+    (saved?.priceLines ?? []).forEach((l) => candleSeries.createPriceLine({
+      price: l.price, color: l.color, lineWidth: 1, lineStyle: 0, axisLabelVisible: true, title: l.title,
+    }));
 
     // S/R zones as price lines — max 5 nearest to keep the chart readable
     const a = data.analysis;
@@ -139,13 +163,13 @@ export default function CandleChart({ ticker }: { ticker: string }) {
       : null;
     ro?.observe(ref.current);
     return () => { ro?.disconnect(); chart.remove(); chartRef.current = null; };
-  }, [data]);
+  }, [data, saved]);
 
   if (!ticker) return null;
   return (
     <div className="panel">
       <div className="section-row">
-        <h3>Price action — daily candles</h3>
+        <h3>{title ?? 'Price action — daily candles'}</h3>
         {data?.analysis && (
           <span className="muted small">
             {data.analysis.trend} · {data.analysis.structureSummary}
@@ -156,7 +180,8 @@ export default function CandleChart({ ticker }: { ticker: string }) {
       {state === 'loading' && <p className="muted">Loading chart data…</p>}
       {state === 'error' && <p className="error">Chart data unavailable for {ticker} (bars may not be ingested yet).</p>}
       {state === 'empty' && <p className="muted">No stored candles for {ticker}.</p>}
-      <div ref={ref} style={{ width: '100%' }} />
+      {summary && <p className="small muted">{summary}</p>}
+      <div ref={ref} className="chart" style={{ width: '100%' }} />
       {data?.analysis && (
         <div className="section-col" style={{ marginTop: 10 }}>
           {data.analysis.breakout?.broken && (
