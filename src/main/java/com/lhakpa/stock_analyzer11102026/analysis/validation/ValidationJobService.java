@@ -52,6 +52,12 @@ public class ValidationJobService {
             return new JobRequest(universe, symbols, from, to, benchmark, cutoff, strategy,
                     costBps, slippageBps, sizing, riskPct, oosFrom, ingest);
         }
+
+        /** Copy with a resolved IS/OOS trade-date boundary (BACKTEST). */
+        public JobRequest withOosFrom(LocalDate cutoff) {
+            return new JobRequest(universe, symbols, from, to, benchmark, devCutoff, strategy,
+                    costBps, slippageBps, sizing, riskPct, cutoff, ingest);
+        }
     }
 
     public record JobView(long id, String kind, String universe, String status,
@@ -131,8 +137,11 @@ public class ValidationJobService {
                 resolver.resolve(req.universe(), req.symbols(), minBars, req.from(), req.to());
         // Fix the dev/OOS cutoff once, at submit, and persist it with the params — resumes and
         // restarts then reuse the identical boundary even if stored data grows meanwhile.
+        // Backtests get the same default as their held-out (oosFrom) boundary.
         final JobRequest launch = kind != Kind.BACKTEST && req.devCutoff() == null
                 ? req.withDevCutoff(DevOosSplit.defaultCutoff(req.from(), req.to(), res.coverage()))
+                : kind == Kind.BACKTEST && req.oosFrom() == null
+                ? req.withOosFrom(DevOosSplit.defaultCutoff(req.from(), req.to(), res.coverage()))
                 : req;
 
         Instant now = Instant.now(clock);
@@ -386,22 +395,31 @@ public class ValidationJobService {
                 results.add(json.readValue(payload, BacktestResult.class));
             }
             var agg = BacktestService.aggregate(results);
-            var inSample = req.oosFrom() == null ? null
-                    : BacktestService.segment(results, t -> t.entryDate().isBefore(req.oosFrom()));
-            var oos = req.oosFrom() == null ? null
-                    : BacktestService.segment(results, t -> !t.entryDate().isBefore(req.oosFrom()));
+            String strategy = req.strategy() == null ? "momentum_breakout" : req.strategy();
+            var split = backtests.split(results, strategy, req.oosFrom(),
+                    req.sizing() == null || BacktestEngine.Sizing.ALL_IN.name().equals(req.sizing()));
             Map<String, Object> report = new LinkedHashMap<>();
             report.put("strategy", req.strategy());
             report.put("coverage", coverage);
             report.put("aggregate", agg);
-            report.put("inSample", inSample);
-            report.put("outOfSample", oos);
+            report.put("oosFrom", req.oosFrom());
+            report.put("inSample", split.inSample());
+            report.put("outOfSample", split.outOfSample());
+            report.put("purgedTrades", split.purgedTrades());
+            report.put("oosCi95LoPct", split.oosCi95LoPct());
+            report.put("oosCi95HiPct", split.oosCi95HiPct());
+            report.put("oosEvidence", split.oosEvidence());
+            report.put("windows", split.windows());
+            report.put("windowSummary", split.windowSummary());
             report.put("symbolsWithResults", results.size());
             report.put("failedSymbols", failedMap(id));
             report.put("skippedSymbols", skippedMap(id));
             report.put("notes", List.of(
                     "Per-symbol independent runs; no portfolio-level capital constraints",
-                    "Payloads are per-symbol BacktestResult JSON — aggregated post-hoc"));
+                    "Payloads are per-symbol BacktestResult JSON — aggregated post-hoc",
+                    "In-sample trades still open at the held-out cutoff are purged",
+                    "Held-out label compares the average trade return with 0% (cash), not buy-hold",
+                    "Walk-forward windows evaluate fixed rules across time; nothing is fitted per window"));
             finish(id, report);
         } catch (Exception e) {
             jobs.finish(id, "FAILED", null, "backtest aggregation failed: " + e.getMessage(),
