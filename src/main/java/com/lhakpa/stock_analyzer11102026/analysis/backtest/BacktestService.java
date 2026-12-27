@@ -30,7 +30,10 @@ public class BacktestService {
     private final Map<String, BacktestStrategy> strategies;
     private final MarketRegimeAnalyzer regimeAnalyzer;
     private final ScoringProperties props;
-    private RegimeHistory regimeHistory; // cached — benchmark bars don't change intra-run
+    /** Benchmark bars and the regime history built from them; rebuilt when the stored bars change. */
+    private record CachedRegimes(Map<String, List<PriceBar>> bench, RegimeHistory history) { }
+
+    private volatile CachedRegimes cachedRegimes;
 
     public BacktestService(PriceBarStore store, List<String> excludedSymbols, ScoringProperties props) {
         this(store, excludedSymbols, props, new MarketRegimeAnalyzer(props));
@@ -57,15 +60,18 @@ public class BacktestService {
         };
     }
 
-    private RegimeHistory regimeHistory() {
-        if (regimeHistory == null) {
-            Map<String, List<PriceBar>> bench = new LinkedHashMap<>();
-            for (String b : excluded) {
-                bench.put(b, store.load(b, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1)));
-            }
-            regimeHistory = new RegimeHistory(bench, regimeAnalyzer);
+    RegimeHistory regimeHistory() {
+        Map<String, List<PriceBar>> bench = new LinkedHashMap<>();
+        for (String b : excluded) {
+            bench.put(b, store.load(b, LocalDate.of(1900, 1, 1), LocalDate.of(9999, 1, 1)));
         }
-        return regimeHistory;
+        CachedRegimes cached = cachedRegimes;
+        if (cached != null && cached.bench().equals(bench)) {
+            return cached.history(); // same benchmark bars → reuse the memoized regimes
+        }
+        RegimeHistory history = new RegimeHistory(bench, regimeAnalyzer);
+        cachedRegimes = new CachedRegimes(bench, history);
+        return history;
     }
 
     public Map<String, String> strategies() {

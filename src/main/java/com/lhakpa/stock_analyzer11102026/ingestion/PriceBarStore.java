@@ -146,4 +146,14 @@ public class PriceBarStore {
                 });
         return out;
     }
+
+    /** Average close × volume over each symbol's latest {@code lastBars} stored bars, in one SQL pass. */
+    public Map<String, Double> avgDollarVolumes(int lastBars) {
+        Map<String, Double> out = new LinkedHashMap<>();
+        jdbc.query("SELECT symbol, AVG(close_price * volume) FROM (SELECT symbol, close_price, volume, "
+                        + "ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY trade_date DESC) AS rn FROM price_bar) r "
+                        + "WHERE rn <= ? GROUP BY symbol",
+                (RowCallbackHandler) rs -> out.put(rs.getString(1), rs.getDouble(2)), lastBars);
+        return out;
+    }
 }

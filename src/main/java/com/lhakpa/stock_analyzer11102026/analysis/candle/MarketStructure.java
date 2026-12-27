@@ -73,15 +73,17 @@ public final class MarketStructure {
     }
 
     /**
-     * Support/resistance zones from clustered swing prices within tolerance of the last close,
-     * ranked by touches. tolerance = fraction of the level price (e.g. 0.015 = 1.5%).
+     * Support/resistance zones from clustered swing prices within tolerance of the last close.
+     * All swings are clustered first; the {@code maxLevels} most recently tested zones are kept
+     * (ties → more touches), so long histories don't crowd out current levels.
+     * tolerance = fraction of the level price (e.g. 0.015 = 1.5%).
      */
     public static List<Level> levels(List<PriceBar> bars, int w, double tolerancePct, int maxLevels) {
         List<Swing> s = swings(bars, w);
         List<Level> out = new ArrayList<>();
         List<Swing> pending = new ArrayList<>(s);
         pending.sort(Comparator.comparing(Swing::date));
-        while (!pending.isEmpty() && out.size() < maxLevels) {
+        while (!pending.isEmpty()) {
             // cluster swings whose price is within tolerance of the cluster's running mean
             Swing seed = pending.get(0);
             List<Swing> cluster = new ArrayList<>(List.of(seed));
@@ -101,8 +103,11 @@ public final class MarketStructure {
                     cluster.stream().map(Swing::date).min(LocalDate::compareTo).orElse(null),
                     cluster.stream().map(Swing::date).max(LocalDate::compareTo).orElse(null)));
         }
-        out.sort(Comparator.comparing(Level::price));
-        return out;
+        out.sort(Comparator.comparing(Level::lastTest).reversed()
+                .thenComparing(Comparator.comparingInt(Level::touches).reversed()));
+        List<Level> kept = new ArrayList<>(out.subList(0, Math.min(out.size(), Math.max(0, maxLevels))));
+        kept.sort(Comparator.comparing(Level::price));
+        return kept;
     }
 
     /**

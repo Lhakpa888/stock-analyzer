@@ -42,6 +42,7 @@ public class ScanService {
     private final String dataMode;
     private final OpportunityClassifier classifier;
     private final com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master;
+    private final com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars;
 
     public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
@@ -61,7 +62,17 @@ public class ScanService {
                        com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                        Clock clock, String dataMode) {
+        this(analysis, universe, catalog, master, null, scan, scoring, runs, candidates, clock, dataMode);
+    }
+
+    public ScanService(AnalysisService analysis, UniverseProvider universe,
+                       com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
+                       com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
+                       com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars, ScanProperties scan,
+                       ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
+                       Clock clock, String dataMode) {
         this.master = master;
+        this.bars = bars;
         this.analysis = analysis;
         this.universe = universe;
         this.catalog = catalog;
@@ -85,12 +96,12 @@ public class ScanService {
                 ? com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog.ALPACA_LIQUID
                 : scan.getUniverse().trim().toUpperCase(java.util.Locale.ROOT);
         try {
-            List<String> tickers = catalog != null && catalog.isStored(universeName)
-                    ? catalog.symbols(universeName)
-                    : universe.tickers();
+            boolean stored = catalog != null && catalog.isStored(universeName);
+            List<String> tickers = stored ? catalog.symbols(universeName) : universe.tickers();
             run.setUniverse(universeName);
             if (scan.getUniverseMax() > 0 && tickers.size() > scan.getUniverseMax()) {
-                tickers = tickers.subList(0, scan.getUniverseMax());
+                // stored universes come back alphabetical; rank by stored liquidity before capping
+                tickers = (stored ? byStoredDollarVolume(tickers) : tickers).subList(0, scan.getUniverseMax());
             }
             MarketRegimeResult regime = analysis.marketRegime();
             double minCanSlim = scan.getMinCanSlim() != null ? scan.getMinCanSlim() : scoring.getWatchlistCanSlim();
@@ -161,6 +172,20 @@ public class ScanService {
 
     public List<ScanRunView> recentRuns() {
         return runs.findTop20ByOrderByStartedAtDesc().stream().map(ScanRunView::from).toList();
+    }
+
+    /**
+     * Highest 50-bar average dollar volume first, from stored price history. Symbols without stored
+     * bars go last in their original order (stable sort), so no stored data = unchanged order.
+     */
+    private List<String> byStoredDollarVolume(List<String> tickers) {
+        if (bars == null) {
+            return tickers;
+        }
+        java.util.Map<String, Double> adv = bars.avgDollarVolumes(50);
+        List<String> ranked = new ArrayList<>(tickers);
+        ranked.sort(Comparator.comparingDouble((String t) -> adv.getOrDefault(t, 0.0)).reversed());
+        return ranked;
     }
 
     /** Returns null when eligible, otherwise the reason for exclusion. */

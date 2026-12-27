@@ -2,6 +2,9 @@ package com.lhakpa.stock_analyzer11102026.application;
 
 import com.lhakpa.stock_analyzer11102026.analysis.scoring.ScoringProperties;
 import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
+import com.lhakpa.stock_analyzer11102026.domain.PriceBar;
+import com.lhakpa.stock_analyzer11102026.domain.Timeframe;
+import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateEntity;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanRunEntity;
@@ -10,19 +13,29 @@ import com.lhakpa.stock_analyzer11102026.provider.UniverseProvider;
 import com.lhakpa.stock_analyzer11102026.provider.demo.DemoFundamentalsProvider;
 import com.lhakpa.stock_analyzer11102026.provider.demo.DemoInstitutionalDataProvider;
 import com.lhakpa.stock_analyzer11102026.provider.demo.DemoMarketDataProvider;
+import com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class ScanServiceTest {
@@ -178,5 +191,46 @@ class ScanServiceTest {
     void latestRadarEmptyWhenNoRuns() {
         when(runs.findTopByOrderByStartedAtDesc()).thenReturn(java.util.Optional.empty());
         assertThat(service(universe(List.of("AAPL")), defaultScan()).latestRadar()).isEmpty();
+    }
+
+    @Test
+    void storedUniverseCapKeepsTheMostLiquidSymbolsNotTheFirstAlphabetically() {
+        DriverManagerDataSource ds = new DriverManagerDataSource(
+                "jdbc:h2:mem:scan-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().dataSource(ds).load().migrate();
+        PriceBarStore bars = new PriceBarStore(new JdbcTemplate(ds));
+        List<String> sp = IntStream.range(0, 300).mapToObj(i -> String.format("S%03d", i)).toList(); // alphabetical
+        // the most liquid names sit at the end of the alphabet; S000 trades thinly
+        storeBars(bars, "S297", 3_000_000);
+        storeBars(bars, "S298", 5_000_000);
+        storeBars(bars, "S299", 4_000_000);
+        storeBars(bars, "S000", 1_000);
+        UniverseCatalog catalog = mock(UniverseCatalog.class);
+        when(catalog.isStored("SP500")).thenReturn(true);
+        when(catalog.symbols("SP500")).thenReturn(sp);
+        AnalysisService analysis = mock(AnalysisService.class);
+        when(analysis.analyze(any(), any())).thenThrow(new IllegalStateException("analysis not under test"));
+        ScanProperties scan = defaultScan();
+        scan.setUniverse("SP500");
+        scan.setUniverseMax(3);
+
+        ScanRunEntity run = new ScanService(analysis, universe(List.of()), catalog, null, bars, scan,
+                new ScoringProperties(), runs, candidates, CLOCK, "DEMO").scan("test");
+
+        verify(analysis).analyze("S298", Timeframe.DAILY);
+        verify(analysis).analyze("S299", Timeframe.DAILY);
+        verify(analysis).analyze("S297", Timeframe.DAILY);
+        verify(analysis, never()).analyze(eq("S000"), any());
+        verify(analysis, never()).analyze(eq("S001"), any());
+        assertThat(run.getUniverseSize()).isEqualTo(3);
+    }
+
+    static void storeBars(PriceBarStore bars, String symbol, long volume) {
+        List<PriceBar> out = new java.util.ArrayList<>();
+        LocalDate d = LocalDate.of(2026, 1, 1);
+        for (int i = 0; i < 60; i++) {
+            out.add(new PriceBar(d.plusDays(i), 50, 51, 49, 50, volume));
+        }
+        bars.insert(symbol, out, "test", "iex", Instant.EPOCH);
     }
 }

@@ -114,9 +114,10 @@ public class AppConfig {
     ScanService scanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                             ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                             Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
-                            com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master) {
-        return new ScanService(analysis, universe, catalog, master, scan, scoring, runs, candidates, clock,
-                data.getMode().name());
+                            com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
+                            PriceBarStore priceBarStore) {
+        return new ScanService(analysis, universe, catalog, master, priceBarStore, scan, scoring, runs, candidates,
+                clock, data.getMode().name());
     }
 
     @Bean
