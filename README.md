@@ -5,7 +5,7 @@
 An intelligent stock research and quantitative trading platform designed to discover, analyze, validate, and simulate trading opportunities using data-driven strategies.
 
 ## Technology Stack
-- **Backend:** Java 22, Spring Boot 4.1
+- **Backend:** Java 21, Spring Boot 4.1
 - **Frontend:** React, TypeScript, Vite
 - **Database:** PostgreSQL
 - **Market Data:** Alpaca API
@@ -37,7 +37,7 @@ An intelligent stock research and quantitative trading platform designed to disc
 
 ### Requirements
 
-- **JDK 22.** The Gradle toolchain asks for Java 22. `gradle.properties` points Gradle at `/Applications/jdk-22.0.1.jdk/Contents/Home`; on another machine Gradle skips that path and uses the JDK 22 on your `JAVA_HOME` or `PATH`.
+- **JDK 21.** The Gradle toolchain asks for Java 21 and finds an installed JDK 21 by itself. See "Java 21" below for installing it and for pointing Gradle at a JDK it does not find.
 - **Node.js** 20.19+ or 22.12+ (for the frontend).
 - **PostgreSQL**, running locally on port 5432.
 
