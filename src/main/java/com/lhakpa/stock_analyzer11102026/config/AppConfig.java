@@ -150,6 +150,20 @@ public class AppConfig {
         return new PriceBarStore(jdbc);
     }
 
+    /**
+     * Scores past Radar picks. It also has default price downloads fetch Radar tickers from the last 90 days, so
+     * the scoreboard keeps getting their prices; the scan's universe is unchanged.
+     */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService scoreboardService(JdbcTemplate jdbc,
+            PriceBarStore bars, DataProperties data, Clock clock, IngestionRunner ingestionRunner) {
+        var service = new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardService(
+                new com.lhakpa.stock_analyzer11102026.application.scoreboard.ScoreboardStore(jdbc), bars,
+                data.getBenchmarks().isEmpty() ? "SPY" : data.getBenchmarks().get(0), clock);
+        ingestionRunner.alsoDownload(service::recentTickers);
+        return service;
+    }
+
     @Bean
     com.lhakpa.stock_analyzer11102026.analysis.candle.CandleAnalysisService candleAnalysisService(
             PriceBarStore store, Clock clock) {

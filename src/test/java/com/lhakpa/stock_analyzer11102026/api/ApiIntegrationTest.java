@@ -171,6 +171,16 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void scoreboardIsServedAndEmptyWithoutLiveScans() throws Exception {
+        mvc.perform(get("/api/v1/scoreboard"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.benchmark").value("SPY"))
+                .andExpect(jsonPath("$.horizons", hasSize(3)))
+                .andExpect(jsonPath("$.picks", hasSize(0)))
+                .andExpect(jsonPath("$.allPicks[0].verdict").value("TOO_EARLY_TO_TELL"));
+    }
+
+    @Test
     void openApiDocsAreServed() throws Exception {
         mvc.perform(get("/v3/api-docs")).andExpect(status().isOk());
     }
