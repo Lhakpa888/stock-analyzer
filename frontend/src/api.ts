@@ -57,9 +57,12 @@ export interface IndexHealth {
 }
 
 export interface Radar {
+  /** Newest COMPLETED run; candidates are its results. Null before any scan has completed. */
   run: ScanRun | null;
   regime: MarketRegime | null;
   candidates: Candidate[];
+  /** Newest run when it is RUNNING or FAILED and newer than `run`; null otherwise. */
+  latest: ScanRun | null;
 }
 
 export interface ComponentScore {

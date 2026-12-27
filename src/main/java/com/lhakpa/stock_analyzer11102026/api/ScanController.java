@@ -67,7 +67,7 @@ public class ScanController {
         ScanService.RadarResponse r = scanService.latestRadar()
                 .orElseThrow(() -> new NotFoundException("No scan has run yet"));
         if (topN > 0 && r.candidates().size() > topN) {
-            return new ScanService.RadarResponse(r.run(), r.regime(), r.candidates().subList(0, topN));
+            return new ScanService.RadarResponse(r.run(), r.regime(), r.candidates().subList(0, topN), r.latest());
         }
         return r;
     }
