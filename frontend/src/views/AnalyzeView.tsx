@@ -83,7 +83,7 @@ export default function AnalyzeView() {
               <button className="ghost" onClick={addToWatchlist}>Add to watchlist</button>
             </div>
           </div>
-          {report.dataGap && <div className="alert" role="status">{report.dataGap.message}</div>}
+          {report.dataGap && <p className="panel small" role="status">{report.dataGap.message}</p>}
           <div className="grid grid-3">
             <div className="panel">
               <h3>CAN SLIM</h3>
