@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type AnalysisReport, type ComponentScore, type HealthComponent } from '../api';
 import CandleChart from '../components/CandleChart';
+import { takePendingAnalyze } from '../analyzeLink';
 
 function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
   const pct = c.maxPoints > 0 ? (c.points / c.maxPoints) * 100 : 0;
@@ -19,9 +20,10 @@ function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
   );
 }
 
-/** {@code initialTicker}: analyze this ticker on open, as when another tab links here. */
+/** {@code initialTicker}, or a ticker another tab linked to: analyze it on open. */
 export default function AnalyzeView({ initialTicker }: { initialTicker?: string } = {}) {
-  const [ticker, setTicker] = useState(initialTicker ?? '');
+  const [opened] = useState(() => initialTicker ?? takePendingAnalyze());
+  const [ticker, setTicker] = useState(opened ?? '');
   const [analyzed, setAnalyzed] = useState<string | null>(null);
   const [report, setReport] = useState<AnalysisReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +46,10 @@ export default function AnalyzeView({ initialTicker }: { initialTicker?: string 
   };
 
   useEffect(() => {
-    if (!initialTicker) return;
+    if (!opened) return;
     const t = setTimeout(() => { void analyze(); }, 0); // run once on open, after the first render
     return () => clearTimeout(t);
-    // the ticker is fixed for this view's life (App gives each linked ticker its own key)
+    // runs once: the linked ticker is read when the view opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

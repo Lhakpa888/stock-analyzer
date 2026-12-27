@@ -10,13 +10,13 @@ import ValidationView from './views/ValidationView';
 import WatchlistView from './views/WatchlistView';
 import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
+import { openOnAnalyze } from './analyzeLink';
 
 const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('Radar');
-  const [analyzeTicker, setAnalyzeTicker] = useState<string | undefined>(undefined);
   const [unread, setUnread] = useState(0);
   const refreshUnread = useCallback(() => {
     api.watchlistAlerts(true)
@@ -31,8 +31,7 @@ export default function App() {
         <h1>Stock Research</h1>
         <nav>
           {TABS.map((t) => (
-            <button key={t} className={tab === t ? 'tab active' : 'tab'}
-              onClick={() => { setTab(t); if (t !== 'Analyze') setAnalyzeTicker(undefined); }}>
+            <button key={t} className={tab === t ? 'tab active' : 'tab'} onClick={() => setTab(t)}>
               {t}
               {t === 'Watchlist' && unread > 0 && <span className="count-badge">{unread}</span>}
             </button>
@@ -42,12 +41,10 @@ export default function App() {
       <main>
         <ErrorBoundary section={tab.toLowerCase()} key={tab}>
           {tab === 'Radar' && <RadarView />}
-          {tab === 'Analyze' && <AnalyzeView key={analyzeTicker ?? ''} initialTicker={analyzeTicker} />}
+          {tab === 'Analyze' && <AnalyzeView />}
           {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
-          {tab === 'Backtest' && (
-            <BacktestView onAnalyze={(t) => { setAnalyzeTicker(t); setTab('Analyze'); }} />
-          )}
+          {tab === 'Backtest' && <BacktestView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Paper' && <PaperView />}
           {tab === 'Validate' && <ValidationView />}
           {tab === 'Ingestion' && <IngestionView />}
