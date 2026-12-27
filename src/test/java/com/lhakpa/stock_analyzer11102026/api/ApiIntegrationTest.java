@@ -163,6 +163,7 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/v1/ingestion/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.run.available").value(false))
+                .andExpect(jsonPath("$.sec.used").value(false))
                 .andExpect(jsonPath("$.checkpoints", hasSize(0)));
         mvc.perform(get("/api/v1/stocks/AAPL/stored-bars"))
                 .andExpect(status().isOk())

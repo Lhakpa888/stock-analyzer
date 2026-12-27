@@ -67,7 +67,7 @@ public class SupplyDemandScorer implements CanSlimComponent {
         in.fundamentals().asOf(in.asOf()).latestInstant(Metric.SHARES_OUTSTANDING).ifPresentOrElse(
                 s -> b.award(0, format("Shares outstanding %,.0f as of %s (informational)", s.value(), s.periodEnd())),
                 () -> b.warn("Shares outstanding unavailable"));
-        b.missing("Float (not available from configured providers)");
+        b.noSource("Float (not available from configured providers)");
         return b.build();
     }
 }

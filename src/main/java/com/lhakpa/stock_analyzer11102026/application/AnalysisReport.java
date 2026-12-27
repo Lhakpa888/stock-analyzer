@@ -16,7 +16,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Full, traceable research report for one ticker. The scores are intentionally kept separate. */
+/**
+ * Full, traceable research report for one ticker. The scores are intentionally kept separate.
+ * {@code unavailableMetrics} are inputs whose source failed or had no figure today; {@code noSourceMetrics} are
+ * inputs the app has no source for at all. {@code dataGap} explains an "Insufficient data" result, else null.
+ */
 public record AnalysisReport(
         String ticker,
         String companyName,
@@ -43,7 +47,9 @@ public record AnalysisReport(
         List<String> dataWarnings,
         List<SourceEntry> dataSources,
         Explanation explanation,
-        String disclaimer) {
+        String disclaimer,
+        List<String> noSourceMetrics,
+        DataGap dataGap) {
 
     public record SourceEntry(String dataset, DataSourceInfo info) {
     }

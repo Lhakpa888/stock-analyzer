@@ -18,6 +18,7 @@ public final class ScoreBuilder {
     private final List<String> evidence = new ArrayList<>();
     private final List<String> warnings = new ArrayList<>();
     private final List<String> missing = new ArrayList<>();
+    private final List<String> noSource = new ArrayList<>();
 
     public ScoreBuilder(String key, String name, double referenceMax, double weight) {
         this.key = key;
@@ -44,6 +45,13 @@ public final class ScoreBuilder {
         return this;
     }
 
+    /** A missing input the app has no data source for; still counted as missing. */
+    public ScoreBuilder noSource(String metric) {
+        missing(metric);
+        noSource.add(metric);
+        return this;
+    }
+
     public ScoreBuilder warn(String warning) {
         warnings.add(warning);
         return this;
@@ -62,7 +70,7 @@ public final class ScoreBuilder {
         } else {
             status = ComponentScore.Status.FAIL;
         }
-        return new ComponentScore(key, name, points, weight, status, evidence, warnings, missing, expected, available);
+        return new ComponentScore(key, name, points, weight, status, evidence, warnings, missing, expected, available, noSource);
     }
 
     public static double round2(double v) {

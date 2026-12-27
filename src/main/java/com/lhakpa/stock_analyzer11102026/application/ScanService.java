@@ -144,6 +144,7 @@ public class ScanService {
         int skipped = 0;
         List<ScanCandidateEntity> found = new ArrayList<>();
         java.util.Map<String, AnalysisService.Analysis> pickInputs = new java.util.HashMap<>();
+        java.util.Map<String, Integer> dataGaps = new java.util.LinkedHashMap<>();
         String universeName = scan.getUniverse() == null || scan.getUniverse().isBlank()
                 ? com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog.ALPACA_LIQUID
                 : scan.getUniverse().trim().toUpperCase(java.util.Locale.ROOT);
@@ -163,6 +164,9 @@ public class ScanService {
                     AnalysisService.Analysis detailed = analysis.analyzeWithInputs(ticker, Timeframe.DAILY);
                     AnalysisReport report = detailed.report();
                     analyzed++;
+                    if (report.dataGap() != null) {
+                        dataGaps.merge(report.dataGap().cause(), 1, Integer::sum);
+                    }
                     Optional<OpportunityAssessment> a = classifier.classify(report);
                     if (a.isEmpty()) {
                         skipped++;
@@ -178,6 +182,14 @@ public class ScanService {
                     }
                     found.add(toCandidate(run.getId(), report, a.get()));
                     pickInputs.put(report.ticker(), detailed);
+                } catch (InsufficientDataException e) {
+                    skipped++;
+                    dataGaps.merge("no valid price history", 1, Integer::sum);
+                    log.warn("scan ticker={} failed: {}", ticker, e.getMessage());
+                } catch (com.lhakpa.stock_analyzer11102026.provider.TickerNotFoundException e) {
+                    skipped++;
+                    dataGaps.merge("no price data for the ticker", 1, Integer::sum);
+                    log.warn("scan ticker={} failed: {}", ticker, e.getMessage());
                 } catch (RuntimeException e) {
                     skipped++;
                     log.warn("scan ticker={} failed: {}", ticker, e.getMessage());
@@ -192,6 +204,10 @@ public class ScanService {
             candidates.saveAll(found);
             savePickReports(run.getId(), found, pickInputs);
             run.complete(tickers.size(), analyzed, found.size(), skipped, clock.instant());
+            java.util.Map.Entry<String, Integer> top = dataGaps.entrySet().stream()
+                    .max(java.util.Map.Entry.comparingByValue()).orElse(null); // ties: first seen wins
+            run.dataGaps(dataGaps.values().stream().mapToInt(Integer::intValue).sum(),
+                    top == null ? null : top.getKey(), top == null ? 0 : top.getValue());
             log.info("scan run={} trigger={} universe={} analyzed={} candidates={} skipped={}", run.getId(), trigger,
                     tickers.size(), analyzed, found.size(), skipped);
         } catch (RuntimeException e) {

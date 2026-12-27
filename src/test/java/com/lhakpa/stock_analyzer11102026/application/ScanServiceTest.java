@@ -484,4 +484,43 @@ class ScanServiceTest {
         }
         bars.insert(symbol, out, "test", "iex", Instant.EPOCH);
     }
+
+    @Test
+    void scanCountsStocksWithoutEnoughDataAndTheirMostCommonReason() {
+        ProviderGateway gateway = new ProviderGateway(new DemoMarketDataProvider(CLOCK),
+                new com.lhakpa.stock_analyzer11102026.provider.FundamentalsProvider() {
+                    @Override
+                    public com.lhakpa.stock_analyzer11102026.domain.FundamentalsSnapshot fundamentals(String t) {
+                        throw new com.lhakpa.stock_analyzer11102026.provider.ProviderNotConfiguredException(
+                                "SEC_USER_AGENT", "set SEC_USER_AGENT");
+                    }
+
+                    @Override
+                    public String name() {
+                        return "SEC EDGAR";
+                    }
+                }, InsufficientDataCauseTest.NO_13F); // live mode has no 13F source
+        AnalysisService analysis = new AnalysisService(gateway, new ScoringProperties(),
+                mock(com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository.class), CLOCK, "DEMO",
+                List.of("SPY", "QQQ"));
+        ScanService s = new ScanService(analysis, universe(List.of("AAPL", "MSFT", "ZZZZ")), defaultScan(),
+                new ScoringProperties(), runs, candidates, CLOCK, "DEMO");
+
+        ScanRunEntity run = s.scan("MANUAL");
+
+        assertThat(run.getStatus()).isEqualTo("COMPLETED");
+        assertThat(run.getInsufficientDataCount()).isEqualTo(3);
+        assertThat(run.getInsufficientDataTopReason())
+                .isEqualTo("SEC earnings data failed because SEC_USER_AGENT is not set");
+        assertThat(run.getInsufficientDataTopCount()).isEqualTo(2);
+        assertThat(ScanRunView.from(run).insufficientDataCount()).isEqualTo(3);
+    }
+
+    @Test
+    void scanWithEnoughDataReportsNoDataGaps() {
+        ScanRunEntity run = service(universe(List.of("AAPL", "MSFT")), defaultScan()).scan("MANUAL");
+
+        assertThat(run.getInsufficientDataCount()).isZero();
+        assertThat(run.getInsufficientDataTopReason()).isNull();
+    }
 }

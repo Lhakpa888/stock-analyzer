@@ -91,6 +91,15 @@ export default function RadarView() {
         </div>
       </div>
 
+      {run && (run.insufficientDataCount ?? 0) > 0 && (
+        <p className="panel small" role="status">
+          {run.insufficientDataCount} of {run.universeSize} scanned stocks lacked enough data.
+          {run.insufficientDataTopReason
+            ? ` Most common reason (${run.insufficientDataTopCount} ${run.insufficientDataTopCount === 1 ? 'stock' : 'stocks'}): ${run.insufficientDataTopReason}.`
+            : ''}
+        </p>
+      )}
+
       <div className="panel">
         <div className="section-row">
           <h2>Candidates</h2>
@@ -119,7 +128,10 @@ export default function RadarView() {
                   <td><strong>{c.ticker}</strong></td>
                   <td className="muted">{c.companyName}</td>
                   <td><span className={`badge ${c.state}`}>{c.state.replace(/_/g, ' ')}</span>
-                    <span className="muted small">{c.assetType ? ` · ${c.assetType}` : ''}</span></td>
+                    <span className="muted small">{c.assetType ? ` · ${c.assetType}` : ''}</span>
+                    {c.state === 'INSUFFICIENT_DATA' && c.reasons[0] && (
+                      <div className="small muted">{c.reasons[0]}</div>
+                    )}</td>
                   <td className="num">{c.canSlimScore.toFixed(0)}</td>
                   <td className="num">{c.technicalScore.toFixed(0)}</td>
                   <td className="num">{c.institutionalScore.toFixed(0)}</td>

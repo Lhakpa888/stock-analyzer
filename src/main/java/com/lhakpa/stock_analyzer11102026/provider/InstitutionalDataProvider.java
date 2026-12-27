@@ -10,4 +10,9 @@ public interface InstitutionalDataProvider {
     Optional<HoldingsSummary> holdings(String ticker);
 
     String name();
+
+    /** False when the app has no source for this data at all (the live 13F placeholder). */
+    default boolean configured() {
+        return true;
+    }
 }
