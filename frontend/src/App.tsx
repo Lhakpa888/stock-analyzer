@@ -8,10 +8,11 @@ import BacktestView from './views/BacktestView';
 import PaperView from './views/PaperView';
 import ValidationView from './views/ValidationView';
 import WatchlistView from './views/WatchlistView';
+import ScoreboardView from './views/ScoreboardView';
 import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
 
-const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Scoreboard', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -40,6 +41,7 @@ export default function App() {
       <main>
         <ErrorBoundary section={tab.toLowerCase()} key={tab}>
           {tab === 'Radar' && <RadarView />}
+          {tab === 'Scoreboard' && <ScoreboardView />}
           {tab === 'Analyze' && <AnalyzeView />}
           {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
