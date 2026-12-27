@@ -53,7 +53,9 @@ class ScanServiceTest {
             try {
                 var f = ScanRunEntity.class.getDeclaredField("id");
                 f.setAccessible(true);
-                f.set(e, ids.getAndIncrement());
+                if (f.get(e) == null) { // like JPA: an id is assigned once, on the first save
+                    f.set(e, ids.getAndIncrement());
+                }
             } catch (Exception ignored) { }
             return e;
         });
@@ -368,6 +370,80 @@ class ScanServiceTest {
         assertThat(service.isScanning()).isFalse();
     }
 
+    static JdbcTemplate migratedH2() {
+        DriverManagerDataSource ds = new DriverManagerDataSource(
+                "jdbc:h2:mem:pick-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().dataSource(ds).load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(ds);
+        // the run repository is mocked (ids from 1); give the snapshot FK real scan_run rows
+        for (long id = 1; id <= 3; id++) {
+            jdbc.update("INSERT INTO scan_run (id, status, trigger_source, data_mode, started_at) "
+                    + "VALUES (?, 'RUNNING', 'MANUAL', 'DEMO', CURRENT_TIMESTAMP)", id);
+        }
+        return jdbc;
+    }
+
+    ScanService serviceWithReports(PickReportStore store) {
+        ProviderGateway gateway = new ProviderGateway(new DemoMarketDataProvider(CLOCK),
+                new DemoFundamentalsProvider(CLOCK), new DemoInstitutionalDataProvider(CLOCK));
+        AnalysisService analysis = new AnalysisService(gateway, new ScoringProperties(),
+                mock(com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository.class), CLOCK, "DEMO",
+                List.of("SPY", "QQQ"));
+        return new ScanService(analysis, new com.lhakpa.stock_analyzer11102026.provider.demo.DemoUniverseProvider(),
+                null, null, null, store, new ScanProperties(), new ScoringProperties(), runs, candidates, CLOCK, "DEMO");
+    }
+
+    @Test
+    void scanSavesAPickReportSnapshotOfWhatItSawForEachCandidate() {
+        PickReportStore store = new PickReportStore(migratedH2());
+        ScanService service = serviceWithReports(store);
+
+        ScanRunEntity run = service.scan("MANUAL");
+
+        assertThat(run.getStatus()).isEqualTo("COMPLETED");
+        String raw = service.pickReport(run.getId(), "amd").orElseThrow();
+        var snap = tools.jackson.databind.json.JsonMapper.builder().build().readTree(raw);
+        assertThat(snap.path("ticker").asString()).isEqualTo("AMD");
+        assertThat(snap.path("scanRunId").asLong()).isEqualTo(run.getId());
+        assertThat(snap.path("scanDate").asString()).isEqualTo("2026-11-10");
+        assertThat(snap.path("report").path("ticker").asString()).isEqualTo("AMD");
+        assertThat(snap.path("report").path("tradeSetup").isObject()).isTrue();
+        int bars = snap.path("bars").size();
+        assertThat(bars).isBetween(1, PickReportSnapshot.BARS);
+        assertThat(snap.path("bars").get(bars - 1).path("date").asString())
+                .isEqualTo(snap.path("report").path("asOf").asString());
+        assertThat(snap.path("smaShort").size()).isEqualTo(bars);
+        assertThat(snap.path("smaLong").size()).isEqualTo(bars);
+        assertThat(snap.path("maLongPeriod").asInt()).isEqualTo(200);
+        assertThat(snap.path("benchmarkSymbol").asString()).isEqualTo("SPY");
+        assertThat(snap.path("benchmark").size()).isEqualTo(bars);
+        assertThat(snap.path("quarters").size()).isBetween(1, PickReportSnapshot.QUARTERS);
+        snap.path("quarters").forEach(q ->
+                assertThat(LocalDate.parse(q.path("filed").asString())).isBeforeOrEqualTo(LocalDate.of(2026, 11, 10)));
+    }
+
+    @Test
+    void aSnapshotThatCannotBeSavedNeverFailsTheScanOrItsCandidate() {
+        PickReportStore broken = mock(PickReportStore.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("disk full"))
+                .when(broken).save(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any());
+
+        ScanRunEntity run = serviceWithReports(broken).scan("MANUAL");
+
+        assertThat(run.getStatus()).isEqualTo("COMPLETED");
+        ArgumentCaptor<List<ScanCandidateEntity>> captor = ArgumentCaptor.forClass(List.class);
+        verify(candidates).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(ScanCandidateEntity::getTicker).containsExactly("AMD");
+        verify(broken).save(eq(run.getId()), eq("AMD"), any(), any());
+    }
+
+    @Test
+    void olderScanWithoutASnapshotHasNoPickReport() {
+        PickReportStore store = new PickReportStore(migratedH2());
+        assertThat(serviceWithReports(store).pickReport(2L, "AMD")).isEmpty();
+        assertThat(service(universe(List.of("AAPL")), defaultScan()).pickReport(2L, "AMD")).isEmpty();
+    }
+
     @Test
     void storedUniverseCapKeepsTheMostLiquidSymbolsNotTheFirstAlphabetically() {
         DriverManagerDataSource ds = new DriverManagerDataSource(
@@ -384,7 +460,7 @@ class ScanServiceTest {
         when(catalog.isStored("SP500")).thenReturn(true);
         when(catalog.symbols("SP500")).thenReturn(sp);
         AnalysisService analysis = mock(AnalysisService.class);
-        when(analysis.analyze(any(), any())).thenThrow(new IllegalStateException("analysis not under test"));
+        when(analysis.analyzeWithInputs(any(), any())).thenThrow(new IllegalStateException("analysis not under test"));
         ScanProperties scan = defaultScan();
         scan.setUniverse("SP500");
         scan.setUniverseMax(3);
@@ -392,11 +468,11 @@ class ScanServiceTest {
         ScanRunEntity run = new ScanService(analysis, universe(List.of()), catalog, null, bars, scan,
                 new ScoringProperties(), runs, candidates, CLOCK, "DEMO").scan("test");
 
-        verify(analysis).analyze("S298", Timeframe.DAILY);
-        verify(analysis).analyze("S299", Timeframe.DAILY);
-        verify(analysis).analyze("S297", Timeframe.DAILY);
-        verify(analysis, never()).analyze(eq("S000"), any());
-        verify(analysis, never()).analyze(eq("S001"), any());
+        verify(analysis).analyzeWithInputs("S298", Timeframe.DAILY);
+        verify(analysis).analyzeWithInputs("S299", Timeframe.DAILY);
+        verify(analysis).analyzeWithInputs("S297", Timeframe.DAILY);
+        verify(analysis, never()).analyzeWithInputs(eq("S000"), any());
+        verify(analysis, never()).analyzeWithInputs(eq("S001"), any());
         assertThat(run.getUniverseSize()).isEqualTo(3);
     }
 

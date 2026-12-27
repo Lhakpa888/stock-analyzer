@@ -115,8 +115,9 @@ public class AppConfig {
                             ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
                             Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
                             com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
-                            PriceBarStore priceBarStore) {
-        ScanService service = new ScanService(analysis, universe, catalog, master, priceBarStore, scan, scoring, runs,
+                            PriceBarStore priceBarStore, JdbcTemplate jdbc) {
+        ScanService service = new ScanService(analysis, universe, catalog, master, priceBarStore,
+                new com.lhakpa.stock_analyzer11102026.application.PickReportStore(jdbc), scan, scoring, runs,
                 candidates, clock, data.getMode().name());
         service.failInterruptedRuns();
         return service;

@@ -89,7 +89,19 @@ public class AnalysisService {
         this.explanations = new ExplanationGenerator(props);
     }
 
+    /**
+     * A report together with the inputs it was computed from: the validated daily prices, the first benchmark's
+     * daily prices (empty when unavailable) and the fundamentals as filed on the analysis date.
+     */
+    public record Analysis(AnalysisReport report, PriceSeries daily, PriceSeries benchmark,
+                           FundamentalsSnapshot fundamentals) {
+    }
+
     public AnalysisReport analyze(String rawTicker, Timeframe timeframe) {
+        return analyzeWithInputs(rawTicker, timeframe).report();
+    }
+
+    public Analysis analyzeWithInputs(String rawTicker, Timeframe timeframe) {
         String ticker = TickerValidator.normalize(rawTicker);
         LocalDate today = LocalDate.now(clock);
         List<String> warnings = new ArrayList<>();
@@ -165,7 +177,8 @@ public class AnalysisService {
         log.info("analysis ticker={} timeframe={} classification={} canSlim={} technical={} completeness={} mode={}",
                 ticker, timeframe, cls.classification(), canSlim.total(), techScore.points(), canSlim.completenessPct(),
                 dataMode);
-        return report;
+        return new Analysis(report, daily, primaryBench == null ? new PriceSeries(null, Timeframe.DAILY, List.of(), null)
+                : primaryBench, fundamentals);
     }
 
     public PriceChartResponse prices(String rawTicker, Timeframe timeframe) {
