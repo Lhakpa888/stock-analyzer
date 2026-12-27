@@ -58,7 +58,7 @@ public class PaperTradingService {
      * stored terms ({@code stop × factor}) and exits are saved back in entry terms ({@code ÷ factor}). A position
      * without a stored bar on its exact entry date is left open (see {@link #list()} for the reason).
      */
-    public int refresh() {
+    public synchronized int refresh() {
         int closed = 0;
         for (PaperPosition p : positions.listOpen()) {
             List<PriceBar> hist = bars.load(p.symbol(), p.entryDate().minusDays(LOOKBACK_DAYS),
@@ -72,8 +72,9 @@ public class PaperTradingService {
             for (int i = entryIdx + 1; i < hist.size(); i++) {
                 PriceBar b = hist.get(i);
                 if (b.low() <= stop) {
-                    positions.close(p.id(), b.date(), Math.min(stop, b.open()) / factor, "STOP");
-                    closed++;
+                    if (positions.close(p.id(), b.date(), Math.min(stop, b.open()) / factor, "STOP")) {
+                        closed++;
+                    }
                     break;
                 }
                 int age = i - entryIdx;
@@ -81,10 +82,11 @@ public class PaperTradingService {
                 boolean smaBreak = b.close() < sma(hist, i, EXIT_MA);
                 if (timeout || smaBreak) {
                     boolean hasNext = i + 1 < hist.size();
-                    positions.close(p.id(), hasNext ? hist.get(i + 1).date() : b.date(),
+                    if (positions.close(p.id(), hasNext ? hist.get(i + 1).date() : b.date(),
                             (hasNext ? hist.get(i + 1).open() : b.close()) / factor,
-                            timeout ? "MAX_HOLD" : "SMA50_EXIT");
-                    closed++;
+                            timeout ? "MAX_HOLD" : "SMA50_EXIT")) {
+                        closed++;
+                    }
                     break;
                 }
             }
@@ -92,7 +94,8 @@ public class PaperTradingService {
         return closed;
     }
 
-    public PaperPosition close(long id) {
+    /** Manual close at the latest stored close. Runs one at a time with {@link #refresh()}; never closes twice. */
+    public synchronized PaperPosition close(long id) {
         PaperPosition p = positions.find(id)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown position " + id));
         if (!"OPEN".equals(p.status())) {
@@ -109,7 +112,7 @@ public class PaperTradingService {
                     + "; ingest recent prices before closing, so the exit is a real price");
         }
         PriceBar last = hist.get(hist.size() - 1);
-        positions.close(id, last.date(), last.close() / factor, "MANUAL");
+        positions.close(id, last.date(), last.close() / factor, "MANUAL"); // no-op if an exit already applied
         return positions.find(id).map(PaperPosition::withRealized).orElse(p);
     }
 

@@ -41,7 +41,7 @@ public class IngestionRunner {
     private final List<String> benchmarks;
     private final Executor executor;
     private final UniverseSource universe;
-    private final Runnable afterSuccessfulRun;
+    private final List<Runnable> afterSuccessfulRun;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private volatile Instant lastStartedAt;
     private volatile Instant lastFinishedAt;
@@ -55,7 +55,7 @@ public class IngestionRunner {
 
     public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
                            UniverseSource universe) {
-        this(ingestor, props, benchmarks, executor, universe, null);
+        this(ingestor, props, benchmarks, executor, universe, (Runnable) null);
     }
 
     /**
@@ -65,6 +65,13 @@ public class IngestionRunner {
      */
     public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
                            UniverseSource universe, Runnable afterSuccessfulRun) {
+        this(ingestor, props, benchmarks, executor, universe,
+                afterSuccessfulRun == null ? List.<Runnable>of() : List.of(afterSuccessfulRun));
+    }
+
+    public IngestionRunner(Ingestor ingestor, IngestionProperties props, List<String> benchmarks, Executor executor,
+                           UniverseSource universe, List<Runnable> afterSuccessfulRun) {
+        // steps run in order after a successful run, each isolated from the others' failures
         this.ingestor = ingestor;
         this.props = props;
         this.benchmarks = benchmarks;
@@ -135,14 +142,14 @@ public class IngestionRunner {
         }
     }
 
+    /** Each step runs even when an earlier one fails; failures are logged, never reported as ingestion failures. */
     private void runAfterHook() {
-        if (afterSuccessfulRun == null) {
-            return;
-        }
-        try {
-            afterSuccessfulRun.run();
-        } catch (RuntimeException e) {
-            log.error("post-ingestion task failed", e);
+        for (Runnable step : afterSuccessfulRun) {
+            try {
+                step.run();
+            } catch (RuntimeException e) {
+                log.error("post-ingestion task failed", e);
+            }
         }
     }
 

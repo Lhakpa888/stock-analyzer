@@ -279,4 +279,52 @@ class PaperTradingServiceTest {
         assertThatThrownBy(() -> service.close(p.id())).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("entry date");
     }
+
+    @Test
+    void aPositionClosesOnlyOnceEvenWhenTwoRefreshesOverlap() throws Exception {
+        put("AAA", series(100, 100));           // entry 100, stop 98
+        service.open("AAA", 10);
+        append("AAA", 95.5, 95.6, 94.5, 95);    // stop hit
+        int threads = 8;
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            results.add(pool.submit(() -> { go.await(); return service.refresh(); }));
+        }
+        go.countDown();
+        int total = 0;
+        for (var f : results) {
+            total += f.get();
+        }
+        pool.shutdown();
+
+        assertThat(total).isEqualTo(1);
+        assertThat(service.list()).singleElement().extracting(PaperPosition::exitReason).isEqualTo("STOP");
+    }
+
+    @Test
+    void storeClosesAnOpenPositionOnlyOnce() {
+        put("AAA", series(100));
+        PaperPosition p = service.open("AAA", 10);
+
+        assertThat(positions.close(p.id(), TestSeries.START, 95, "STOP")).isTrue();
+        assertThat(positions.close(p.id(), TestSeries.START, 120, "MANUAL")).isFalse();
+        PaperPosition after = positions.find(p.id()).orElseThrow();
+        assertThat(after.exitPrice()).isEqualTo(95);
+        assertThat(after.exitReason()).isEqualTo("STOP");
+    }
+
+    @Test
+    void manualCloseAfterAnAutomaticExitKeepsTheAutomaticResult() {
+        put("AAA", series(100, 100));
+        PaperPosition p = service.open("AAA", 10);
+        append("AAA", 95.5, 95.6, 94.5, 95);
+        service.refresh();
+
+        PaperPosition again = service.close(p.id());
+
+        assertThat(again.exitReason()).isEqualTo("STOP");
+        assertThat(again.exitPrice()).isCloseTo(95.5, within(1e-9));
+    }
 }
