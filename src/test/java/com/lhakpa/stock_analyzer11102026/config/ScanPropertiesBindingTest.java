@@ -16,19 +16,45 @@ class ScanPropertiesBindingTest {
     final ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(Cfg.class);
 
     @Test
-    void defaultsKeepTheTwentyToFiftyBand() {
+    void defaultsScanEveryPrice() {
         runner.run(ctx -> {
+            ScanProperties p = ctx.getBean(ScanProperties.class);
+            assertThat(p.isPriceFilterEnabled()).isFalse();
+            assertThat(p.effectiveMinPrice()).isNull();
+            assertThat(p.effectiveMaxPrice()).isNull();
+            assertThat(p.priceInRange(10.0)).isTrue();
+            assertThat(p.priceInRange(500.0)).isTrue();
+        });
+    }
+
+    @Test
+    void applicationPropertiesDefaultScansEveryPrice() {
+        runner.withInitializer(new org.springframework.boot.test.context.ConfigDataApplicationContextInitializer())
+                .run(ctx -> {
+                    ScanProperties p = ctx.getBean(ScanProperties.class);
+                    assertThat(p.isPriceFilterEnabled()).isFalse();
+                    assertThat(p.getMinPrice()).isEqualTo(20.0);
+                    assertThat(p.getMaxPrice()).isEqualTo(50.0);
+                    assertThat(p.getUniverseMax()).isEqualTo(250);
+                });
+    }
+
+    @Test
+    void switchingTheFilterOnKeepsTheTwentyToFiftyBand() {
+        runner.withPropertyValues("app.scan.price-filter-enabled=true").run(ctx -> {
             ScanProperties p = ctx.getBean(ScanProperties.class);
             assertThat(p.getMinPrice()).isEqualTo(20.0);
             assertThat(p.getMaxPrice()).isEqualTo(50.0);
-            assertThat(p.isPriceFilterEnabled()).isTrue();
+            assertThat(p.priceInRange(10.0)).isFalse();
+            assertThat(p.priceInRange(35.0)).isTrue();
             assertThat(p.priceInRange(60.0)).isFalse();
         });
     }
 
     @Test
     void customBandIsBound() {
-        runner.withPropertyValues("app.scan.min-price=5", "app.scan.max-price=500").run(ctx -> {
+        runner.withPropertyValues("app.scan.price-filter-enabled=true", "app.scan.min-price=5",
+                "app.scan.max-price=500").run(ctx -> {
             ScanProperties p = ctx.getBean(ScanProperties.class);
             assertThat(p.priceInRange(300.0)).isTrue();
             assertThat(p.priceInRange(4.0)).isFalse();

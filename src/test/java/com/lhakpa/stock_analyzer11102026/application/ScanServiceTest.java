@@ -149,6 +149,7 @@ class ScanServiceTest {
     @Test
     void priceFilterExcludesOutOfRangeTickers() {
         ScanProperties p = defaultScan();
+        p.setPriceFilterEnabled(true);
         p.setMinPrice(20.0);
         p.setMaxPrice(30.0);
         UniverseProvider universe = universe(List.of("AAPL", "MSFT", "GOOG", "NVDA", "INTC"));
@@ -162,9 +163,11 @@ class ScanServiceTest {
     @Test
     void unsetPriceBoundsMeanNoPriceFilter() {
         ScanProperties narrow = defaultScan();
+        narrow.setPriceFilterEnabled(true);
         narrow.setMinPrice(20.0);
         narrow.setMaxPrice(30.0);
         ScanProperties unbounded = defaultScan();
+        unbounded.setPriceFilterEnabled(true);
         unbounded.setMinPrice(null);
         unbounded.setMaxPrice(null);
         narrow.setMinCanSlim(0.0);
@@ -175,6 +178,94 @@ class ScanServiceTest {
         int unboundedCount = service(universe, unbounded).scan("MANUAL").getCandidateCount();
 
         assertThat(unboundedCount).isGreaterThan(narrowCount);
+    }
+
+    /**
+     * The demo AMD profile under two made-up tickers (scans validate tickers, so 1 to 5 letters), with every price scaled so the last close is $10 (LOW) or
+     * $500 (HIGH). Volume is scaled the other way, so dollar volume and every score stay the same as AMD's.
+     */
+    static double cents(double price) {
+        return Math.round(price * 100) / 100.0;
+    }
+
+    ScanService scaledAmdService(ScanProperties scan) {
+        java.util.Map<String, Double> lastClose = java.util.Map.of("LOW", 10.0, "HIGH", 500.0);
+        DemoMarketDataProvider demo = new DemoMarketDataProvider(CLOCK);
+        var market = new com.lhakpa.stock_analyzer11102026.provider.MarketDataProvider() {
+            @Override
+            public com.lhakpa.stock_analyzer11102026.domain.PriceSeries dailyBars(String symbol, LocalDate from,
+                                                                               LocalDate to) {
+                Double target = lastClose.get(symbol);
+                var base = demo.dailyBars(target == null ? symbol : "AMD", from, to);
+                if (target == null) {
+                    return base;
+                }
+                double k = target / base.bars().get(base.bars().size() - 1).close();
+                List<PriceBar> scaled = base.bars().stream().map(b -> new PriceBar(b.date(), cents(b.open() * k),
+                        cents(b.high() * k), cents(b.low() * k), cents(b.close() * k), Math.round(b.volume() / k)))
+                        .toList();
+                return new com.lhakpa.stock_analyzer11102026.domain.PriceSeries(symbol, base.timeframe(), scaled,
+                        base.source());
+            }
+
+            @Override
+            public String name() {
+                return demo.name();
+            }
+        };
+        DemoFundamentalsProvider demoFundamentals = new DemoFundamentalsProvider(CLOCK);
+        var fundamentals = new com.lhakpa.stock_analyzer11102026.provider.FundamentalsProvider() {
+            @Override
+            public com.lhakpa.stock_analyzer11102026.domain.FundamentalsSnapshot fundamentals(String ticker) {
+                return demoFundamentals.fundamentals(lastClose.containsKey(ticker) ? "AMD" : ticker);
+            }
+
+            @Override
+            public String name() {
+                return demoFundamentals.name();
+            }
+        };
+        DemoInstitutionalDataProvider demoHoldings = new DemoInstitutionalDataProvider(CLOCK);
+        var holdings = new com.lhakpa.stock_analyzer11102026.provider.InstitutionalDataProvider() {
+            @Override
+            public java.util.Optional<com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary> holdings(
+                    String ticker) {
+                return demoHoldings.holdings(lastClose.containsKey(ticker) ? "AMD" : ticker);
+            }
+
+            @Override
+            public String name() {
+                return demoHoldings.name();
+            }
+        };
+        AnalysisService analysis = new AnalysisService(new ProviderGateway(market, fundamentals, holdings),
+                new ScoringProperties(), mock(com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository.class),
+                CLOCK, "DEMO", List.of("SPY", "QQQ"));
+        return new ScanService(analysis, universe(List.of("LOW", "HIGH")), scan, new ScoringProperties(), runs,
+                candidates, CLOCK, "DEMO");
+    }
+
+    @Test
+    void defaultSettingsScanATenDollarAndAFiveHundredDollarStock() {
+        ScanRunEntity run = scaledAmdService(new ScanProperties()).scan("MANUAL");
+
+        ArgumentCaptor<List<ScanCandidateEntity>> captor = ArgumentCaptor.forClass(List.class);
+        verify(candidates).saveAll(captor.capture());
+        assertThat(captor.getValue()).extracting(ScanCandidateEntity::getTicker)
+                .containsExactlyInAnyOrder("LOW", "HIGH");
+        assertThat(captor.getValue()).extracting(ScanCandidateEntity::getLastPrice)
+                .containsExactlyInAnyOrder(10.0, 500.0);
+        assertThat(run.getSkippedCount()).isZero();
+    }
+
+    @Test
+    void theOptionalPriceFilterStillSkipsBothWhenSwitchedOn() {
+        ScanProperties on = new ScanProperties();
+        on.setPriceFilterEnabled(true);
+        ScanRunEntity run = scaledAmdService(on).scan("MANUAL");
+
+        assertThat(run.getCandidateCount()).isZero();
+        assertThat(run.getSkippedCount()).isEqualTo(2);
     }
 
     @Test

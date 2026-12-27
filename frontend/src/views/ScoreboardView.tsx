@@ -12,6 +12,8 @@ const LIMITS = [
   'Results are before trading costs: entry at the next session\'s open, exit at the close.',
   'Past results do not predict future ones.',
   'Splitting results into many groups will show some groups that did well by luck.',
+  'Radar scans used to cover only stocks priced $20 to $50. Since December 2026 they cover every price, so ' +
+    'picks from before and after the change come from different groups of stocks. Each pick shows its scan date.',
 ];
 const isStandardLimit = (n: string) => /trading costs|predict future|by luck/i.test(n);
 
