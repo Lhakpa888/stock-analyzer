@@ -246,6 +246,11 @@ export interface BacktestSplit {
   oosEvidence: string | null; windows: BacktestWindow[]; windowSummary: string | null;
 }
 
+/** Optional run settings. `riskPct` is a fraction (0.01 = 1%) and only applies to RISK_BASED sizing. */
+export interface BacktestSettings {
+  costBps?: number; slippageBps?: number; sizing?: 'ALL_IN' | 'RISK_BASED'; riskPct?: number;
+}
+
 export interface BacktestReport {
   strategy: string; from: string; to: string;
   results: BacktestResult[];
@@ -369,15 +374,10 @@ export const api = {
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     return r.json() as Promise<ValidationJobView>;
   },
-  backtest: async (strategy: string, symbols: string[], oosFrom?: string) => {
-    const r = await fetch('/api/v1/backtests', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(oosFrom ? { strategy, symbols, oosFrom } : { strategy, symbols }),
-    });
-    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-    return r.json() as Promise<BacktestReport>;
-  },
+  /** Errors carry the server's message (e.g. a 400 for a bad setting). Missing settings keep the server defaults. */
+  backtest: (strategy: string, symbols: string[], oosFrom?: string, settings?: BacktestSettings) =>
+    send<BacktestReport>('/api/v1/backtests', 'POST',
+      { strategy, symbols, ...(oosFrom ? { oosFrom } : {}), ...(settings ?? {}) }),
 };
 
 // --- candlestick chart + analysis (GET /api/v1/stocks/{t}/candles) ---
