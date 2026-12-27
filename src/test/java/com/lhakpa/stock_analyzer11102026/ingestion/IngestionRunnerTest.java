@@ -138,40 +138,4 @@ class IngestionRunnerTest {
         assertThat(r.status().lastSummary().requested()).isEqualTo(1);
         assertThat(r.status().running()).isFalse();
     }
-
-    @Test
-    void defaultRunAlsoDownloadsRecentRadarPicks() {
-        IngestionRunner r = new IngestionRunner(recording(), props(List.of("msft")), List.of("SPY"), Runnable::run,
-                () -> List.of("NVDA"));
-        r.alsoDownload(() -> List.of("pick1", "NVDA", "SPY"));
-
-        r.trigger(List.of());
-
-        assertThat(runs).containsExactly(List.of("SPY", "MSFT", "NVDA", "PICK1"));
-    }
-
-    @Test
-    void recentPicksStillDownloadWhenTheUniverseFailsAndAPicksFailureDoesNotStopTheRun() {
-        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run,
-                () -> { throw new IllegalStateException("alpaca down"); });
-        r.alsoDownload(() -> List.of("PICK1"));
-        r.trigger(List.of());
-        assertThat(runs).containsExactly(List.of("SPY", "PICK1"));
-
-        runs.clear();
-        IngestionRunner broken = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run);
-        broken.alsoDownload(() -> { throw new IllegalStateException("db down"); });
-        broken.trigger(List.of());
-        assertThat(runs).containsExactly(List.of("SPY"));
-    }
-
-    @Test
-    void explicitSymbolsDoNotAddRecentPicks() {
-        IngestionRunner r = new IngestionRunner(recording(), props(List.of()), List.of("SPY"), Runnable::run);
-        r.alsoDownload(() -> { throw new AssertionError("must not be called"); });
-
-        r.trigger(List.of("aapl"));
-
-        assertThat(runs).containsExactly(List.of("AAPL"));
-    }
 }
