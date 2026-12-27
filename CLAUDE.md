@@ -40,8 +40,8 @@ calibration, strategy backtest rollups) as resumable async jobs.
 
 ## Stack
 
-- **Backend**: Java 22 (toolchain pinned in `gradle.properties` via
-  `installations.paths`; bytecode major 66 — do NOT compile with an older JDK),
+- **Backend**: Java 21 LTS (Gradle toolchain `JavaLanguageVersion.of(21)`; bytecode major 65 — run
+  `./gradlew clean` after switching JDKs, since class files from a newer JDK will not run on 21),
   Spring Boot 4.1.2, `JdbcTemplate` (no JPA entities for hot paths; a few JPA
   repositories for scan persistence), Flyway, Caffeine cache.
 - **DB**: PostgreSQL `jdbc:postgresql://localhost:5432/stockradar` (live),
