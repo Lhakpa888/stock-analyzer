@@ -292,6 +292,83 @@ class ScanServiceTest {
     }
 
     @Test
+    void secondScanIsRejectedWhileOneRunsAndANewOneStartsAfterSuccess() throws Exception {
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        UniverseProvider slow = new UniverseProvider() {
+            @Override
+            public List<String> tickers() {
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return List.of("AAPL");
+            }
+
+            @Override
+            public String name() {
+                return "Slow universe";
+            }
+        };
+        ScanService service = service(slow, defaultScan());
+        Thread first = new Thread(() -> service.scan("SCHEDULED"));
+        first.start();
+        assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+
+        assertThat(service.isScanning()).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.scan("MANUAL"))
+                .isInstanceOf(ScanService.ScanInProgressException.class)
+                .hasMessageContaining("already running");
+        org.assertj.core.api.Assertions.assertThatThrownBy(service::claim)
+                .isInstanceOf(ScanService.ScanInProgressException.class);
+
+        release.countDown();
+        first.join(30_000);
+        assertThat(service.isScanning()).isFalse();
+        assertThat(service.scan("MANUAL").getStatus()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void aNewScanCanStartAfterAFailedOne() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        UniverseProvider flaky = new UniverseProvider() {
+            @Override
+            public List<String> tickers() {
+                if (calls.getAndIncrement() == 0) {
+                    throw new com.lhakpa.stock_analyzer11102026.provider.ProviderUnavailableException("no universe");
+                }
+                return List.of("AAPL");
+            }
+
+            @Override
+            public String name() {
+                return "Flaky universe";
+            }
+        };
+        ScanService service = service(flaky, defaultScan());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.scan("SCHEDULED"))
+                .isInstanceOf(com.lhakpa.stock_analyzer11102026.provider.ProviderUnavailableException.class);
+
+        assertThat(service.isScanning()).isFalse();
+        assertThat(service.scan("MANUAL").getStatus()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void claimedSlotIsReleasedByRunClaimedAndByRelease() {
+        ScanService service = service(universe(List.of("AAPL")), defaultScan());
+        service.claim();
+        assertThat(service.isScanning()).isTrue();
+        service.release();
+        assertThat(service.isScanning()).isFalse();
+
+        service.claim();
+        assertThat(service.runClaimed("MANUAL").getStatus()).isEqualTo("COMPLETED");
+        assertThat(service.isScanning()).isFalse();
+    }
+
+    @Test
     void storedUniverseCapKeepsTheMostLiquidSymbolsNotTheFirstAlphabetically() {
         DriverManagerDataSource ds = new DriverManagerDataSource(
                 "jdbc:h2:mem:scan-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");

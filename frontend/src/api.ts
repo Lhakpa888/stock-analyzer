@@ -287,11 +287,8 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
 export const api = {
   radar: () => get<Radar>('/api/v1/radar'),
   scans: () => get<ScanRun[]>('/api/v1/scans'),
-  triggerScan: async () => {
-    const r = await fetch('/api/v1/scans', { method: 'POST' });
-    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
-    return r.json() as Promise<ScanRun>;
-  },
+  /** 409 when a scan is already running; the error carries the server's message. */
+  triggerScan: () => send<ScanRun>('/api/v1/scans', 'POST'),
   analysis: (ticker: string) =>
     get<AnalysisReport>(`/api/v1/stocks/${encodeURIComponent(ticker.trim().toUpperCase())}/analysis`),
   candles: (ticker: string, limit = 300) =>

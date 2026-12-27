@@ -43,6 +43,7 @@ public class ScanService {
     private final OpportunityClassifier classifier;
     private final com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master;
     private final com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore bars;
+    private final java.util.concurrent.atomic.AtomicBoolean scanning = new java.util.concurrent.atomic.AtomicBoolean();
 
     public ScanService(AnalysisService analysis, UniverseProvider universe, ScanProperties scan,
                        ScoringProperties scoring, ScanRunRepository runs, ScanCandidateRepository candidates,
@@ -85,8 +86,46 @@ public class ScanService {
         this.classifier = new OpportunityClassifier(scoring);
     }
 
-    /** Synchronous scan. Returns the completed (or failed) run entity. */
+    /** Thrown when a scan is requested while another (manual or scheduled) holds the single scan slot. */
+    public static class ScanInProgressException extends RuntimeException {
+        public ScanInProgressException() {
+            super("A scan is already running. Wait for it to finish before starting another.");
+        }
+    }
+
+    /** Claims the single scan slot shared by manual and scheduled scans; throws if a scan already holds it. */
+    public void claim() {
+        if (!scanning.compareAndSet(false, true)) {
+            throw new ScanInProgressException();
+        }
+    }
+
+    /** Frees the slot taken by {@link #claim()} when the claimed scan will not run (e.g. it could not be queued). */
+    public void release() {
+        scanning.set(false);
+    }
+
+    public boolean isScanning() {
+        return scanning.get();
+    }
+
+    /** Runs a scan in the slot already taken with {@link #claim()}, and always frees it afterwards. */
+    public ScanRunEntity runClaimed(String trigger) {
+        try {
+            return runScan(trigger);
+        } finally {
+            release();
+        }
+    }
+
+    /** Synchronous scan in the shared slot; throws {@link ScanInProgressException} if one is already running. */
     public ScanRunEntity scan(String trigger) {
+        claim();
+        return runClaimed(trigger);
+    }
+
+    /** Returns the completed (or failed) run entity. Callers hold the scan slot. */
+    private ScanRunEntity runScan(String trigger) {
         Instant started = clock.instant();
         ScanRunEntity run = runs.save(new ScanRunEntity(trigger, dataMode, started));
         int analyzed = 0;
