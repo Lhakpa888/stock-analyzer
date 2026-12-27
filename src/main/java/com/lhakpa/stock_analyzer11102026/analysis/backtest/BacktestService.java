@@ -121,7 +121,8 @@ public class BacktestService {
         List<BacktestResult> results = new ArrayList<>();
         List<SkippedSymbol> skipped = new ArrayList<>();
         for (String sym : symbols) {
-            List<PriceBar> bars = store.load(sym, start, end);
+            List<PriceBar> bars = withWarmup(store.load(sym,
+                    start.minusDays(2L * strategy.warmupBars() + 10), end), start, strategy.warmupBars());
             if (bars.size() <= strategy.warmupBars()) {
                 skipped.add(new SkippedSymbol(sym, bars.size() + " bars < warmup " + strategy.warmupBars()));
                 continue;
@@ -142,6 +143,18 @@ public class BacktestService {
                         : "IS/OOS split at " + oosFrom + " partitions trade stats only — continuous history",
                 "Per-symbol independent runs; no portfolio-level capital constraints",
                 "Historical simulation only — not a prediction of future performance"));
+    }
+
+    /**
+     * Keeps up to {@code warmup} bars before {@code start} plus everything from {@code start} on, so the strategy
+     * warms up on earlier history and evaluation begins at the requested start (later only if history is short).
+     */
+    static List<PriceBar> withWarmup(List<PriceBar> bars, LocalDate start, int warmup) {
+        int first = 0;
+        while (first < bars.size() && bars.get(first).date().isBefore(start)) {
+            first++;
+        }
+        return bars.subList(Math.max(0, first - warmup), bars.size());
     }
 
     /** Trade-level stats restricted to a date segment (in/out-of-sample split). */

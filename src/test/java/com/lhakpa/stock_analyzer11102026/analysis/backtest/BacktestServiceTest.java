@@ -71,6 +71,22 @@ class BacktestServiceTest {
     }
 
     @Test
+    void warmupComesFromBarsBeforeTheRequestedStartSoTheWholeWindowIsEvaluated() {
+        List<PriceBar> bars = flat(400);
+        LocalDate from = bars.get(300).date(); // only 100 flat bars inside the window, warmup needs 201
+        bars.add(bar(bars, 101, 106, 100.5, 105, 3_000_000)); // breakout signal inside the window
+        bars.add(bar(bars, 105.5, 110, 104, 108, 1_500_000));
+        store.insert("AAA", bars, "test", "iex", Instant.EPOCH);
+
+        BacktestService.Report rep = service.run(List.of("AAA"), "breakout", from, null);
+
+        assertThat(rep.skipped()).isEmpty();
+        assertThat(rep.results()).hasSize(1);
+        assertThat(rep.results().get(0).trades()).hasSize(1);
+        assertThat(rep.results().get(0).trades().get(0).entryDate()).isAfter(from);
+    }
+
+    @Test
     void unknownStrategyIsRejected() {
         assertThatThrownBy(() -> service.run(List.of("AAA"), "martingale", null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("strategy");
