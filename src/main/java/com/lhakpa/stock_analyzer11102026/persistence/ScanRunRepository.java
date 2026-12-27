@@ -9,5 +9,9 @@ public interface ScanRunRepository extends JpaRepository<ScanRunEntity, Long> {
 
     Optional<ScanRunEntity> findTopByOrderByStartedAtDesc();
 
+    Optional<ScanRunEntity> findTopByStatusOrderByStartedAtDesc(String status);
+
+    List<ScanRunEntity> findByStatus(String status);
+
     List<ScanRunEntity> findTop20ByOrderByStartedAtDesc();
 }

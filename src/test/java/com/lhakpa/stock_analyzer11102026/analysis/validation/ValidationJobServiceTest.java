@@ -212,4 +212,22 @@ class ValidationJobServiceTest {
         assertTrue(result.contains("\"calibration\""));
         assertTrue(result.contains("full_six_factor"));
     }
+
+    @Test
+    void backtestJobDefaultsAHeldOutPeriodAndReportsWalkForwardWindows() throws Exception {
+        bars.insert("AAA", series(400), "test", "iex", Instant.EPOCH);
+        var req = new ValidationJobService.JobRequest(UniverseResolver.CUSTOM, List.of("AAA"),
+                null, null, null, null, "buyhold", null, null, null, null, null, false);
+        var view = service.submit(ValidationJobService.Kind.BACKTEST, req);
+        var done = await(view.id(), 30);
+        assertEquals("COMPLETE", done.status());
+        // no oosFrom requested → the shared 70/30 cutoff is resolved at submit and saved with the params
+        assertTrue(jobs.job(done.id()).params().matches("(?s).*\"oosFrom\":\"\\d{4}-\\d{2}-\\d{2}\".*"),
+                "backtest job must default and persist an out-of-sample cutoff");
+        String result = service.resultJson(done.id());
+        assertFalse(result.contains("\"outOfSample\":null"), "held-out row must be filled");
+        assertTrue(result.contains("\"purgedTrades\""));
+        assertTrue(result.contains("\"windows\""));
+        assertTrue(result.contains("\"oosEvidence\""));
+    }
 }

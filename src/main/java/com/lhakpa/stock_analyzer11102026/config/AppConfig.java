@@ -123,8 +123,10 @@ public class AppConfig {
                             Clock clock, DataProperties data, com.lhakpa.stock_analyzer11102026.universe.UniverseCatalog catalog,
                             com.lhakpa.stock_analyzer11102026.universe.SymbolMasterStore master,
                             PriceBarStore priceBarStore) {
-        return new ScanService(analysis, universe, catalog, master, priceBarStore, scan, scoring, runs, candidates,
-                clock, data.getMode().name());
+        ScanService service = new ScanService(analysis, universe, catalog, master, priceBarStore, scan, scoring, runs,
+                candidates, clock, data.getMode().name());
+        service.failInterruptedRuns();
+        return service;
     }
 
     @Bean
