@@ -9,6 +9,7 @@ export default function RadarView() {
   const [radar, setRadar] = useState<Radar | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [selected, setSelected] = useState<Candidate | null>(null);
 
   const load = () => api.radar()
@@ -29,11 +30,13 @@ export default function RadarView() {
 
   const trigger = async () => {
     setBusy(true);
+    setScanMessage(null);
     try {
       await api.triggerScan();
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      // e.g. 409 "A scan is already running…": tell the user, keep the results on screen
+      setScanMessage(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -46,6 +49,7 @@ export default function RadarView() {
   const latest = radar.latest;
   return (
     <>
+      {scanMessage && <p className="panel small" role="note">{scanMessage}</p>}
       {latest?.status === 'RUNNING' && (
         <p className="panel small" role="status">
           Scan in progress (run #{latest.id}{latest.startedAt ? `, started ${latest.startedAt.slice(0, 16).replace('T', ' ')}` : ''}).

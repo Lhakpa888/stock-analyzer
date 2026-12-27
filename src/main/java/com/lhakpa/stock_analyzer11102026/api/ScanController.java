@@ -36,10 +36,16 @@ public class ScanController {
 
     @PostMapping("/scans")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    @Operation(summary = "Trigger a manual scan (runs asynchronously; poll /scans/{id})")
+    @Operation(summary = "Trigger a manual scan (runs asynchronously; poll /scans/{id}); 409 if a scan is already running")
     public ScanRunView triggerScan() {
-        // The run row is created inside scan(); return a lightweight acknowledgement.
-        scanExecutor.submit(() -> scanService.scan("MANUAL"));
+        // Claim the single scan slot now so a second request gets 409; the run row is created inside the scan.
+        scanService.claim();
+        try {
+            scanExecutor.submit(() -> scanService.runClaimed("MANUAL"));
+        } catch (RuntimeException e) {
+            scanService.release();
+            throw e;
+        }
         return new ScanRunView(null, "RUNNING", "MANUAL", null, null, 0, 0, 0, 0, null, null, null);
     }
 

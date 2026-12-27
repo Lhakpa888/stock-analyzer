@@ -39,6 +39,8 @@ public class ScanScheduler {
         }
         try {
             scanService.scan("SCHEDULED");
+        } catch (ScanService.ScanInProgressException e) {
+            log.info("skipping scheduled scan: another scan is already running");
         } catch (RuntimeException e) {
             log.error("scheduled scan failed", e);
         }
