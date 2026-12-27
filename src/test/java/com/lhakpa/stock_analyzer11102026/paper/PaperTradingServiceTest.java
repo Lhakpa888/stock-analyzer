@@ -77,6 +77,16 @@ class PaperTradingServiceTest {
     }
 
     @Test
+    void openRejectsZeroNegativeOrNonFiniteShares() {
+        put("AAA", series(100, 100, 100));
+        for (double bad : new double[]{0, -5, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertThatThrownBy(() -> service.open("AAA", bad))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("shares");
+        }
+        assertThat(service.list()).isEmpty();
+    }
+
+    @Test
     void refreshClosesStoppedPositionAtTheBreachDate() {
         put("AAA", series(100, 100));        // entry at 100, ATR 1.0 → stop 98
         service.open("AAA", 10);
