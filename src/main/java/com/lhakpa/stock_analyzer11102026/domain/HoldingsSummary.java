@@ -27,8 +27,15 @@ public record HoldingsSummary(
         positions = List.copyOf(positions);
     }
 
-    /** Positions whose filing was public on or before {@code asOf}; null when none are visible. */
+    /**
+     * Positions whose filing was public on or before {@code asOf}; null when none are visible.
+     * A summary with no positions means "data loaded, no tracked manager holds it" and stays
+     * visible once its latest filing is public — that is an answer, not missing data.
+     */
     public HoldingsSummary visibleAsOf(LocalDate asOf) {
+        if (positions.isEmpty()) {
+            return latestFilingDate != null && !latestFilingDate.isAfter(asOf) ? this : null;
+        }
         List<Position> visible = positions.stream()
                 .filter(p -> p.filingDate() != null && !p.filingDate().isAfter(asOf)).toList();
         if (visible.isEmpty()) {

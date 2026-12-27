@@ -27,11 +27,16 @@ public class InstitutionalConvictionScorer {
     public ComponentScore score(HoldingsSummary holdings, LocalDate asOf) {
         ScoreBuilder b = new ScoreBuilder("INST", "Institutional Conviction", 100, 100);
         HoldingsSummary h = holdings == null ? null : holdings.visibleAsOf(asOf);
-        if (h == null || h.positions().isEmpty()) {
+        if (h == null) {
             b.missing("Tracked-manager 13F holdings");
             return b.build();
         }
         b.available();
+        if (h.positions().isEmpty()) {
+            b.award(0, format("No tracked manager reports a position (quarter ending %s, latest filing %s)",
+                    h.periodOfReport(), h.latestFilingDate()));
+            return b.build();
+        }
         long holders = h.currentHolders();
         b.award(40.0 * Math.min(holders, BREADTH_TARGET) / BREADTH_TARGET,
                 format("Breadth: %d of %d tracked managers currently hold", holders, BREADTH_TARGET));

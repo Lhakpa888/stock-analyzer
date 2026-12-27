@@ -9,7 +9,6 @@ import com.lhakpa.stock_analyzer11102026.analysis.backtest.BacktestService;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthCalculator;
 import com.lhakpa.stock_analyzer11102026.analysis.market.MarketBreadthService;
 import com.lhakpa.stock_analyzer11102026.config.ScanProperties;
-import com.lhakpa.stock_analyzer11102026.domain.HoldingsSummary;
 import com.lhakpa.stock_analyzer11102026.ingestion.IngestionRunner;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceHistoryIngestionService;
@@ -19,7 +18,6 @@ import com.lhakpa.stock_analyzer11102026.persistence.AnalysisRunRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanCandidateRepository;
 import com.lhakpa.stock_analyzer11102026.persistence.ScanRunRepository;
 import com.lhakpa.stock_analyzer11102026.provider.FundamentalsProvider;
-import com.lhakpa.stock_analyzer11102026.provider.InstitutionalDataProvider;
 import com.lhakpa.stock_analyzer11102026.provider.MarketDataProvider;
 import com.lhakpa.stock_analyzer11102026.provider.UniverseProvider;
 import com.lhakpa.stock_analyzer11102026.provider.alpaca.AlpacaMarketDataProvider;
@@ -44,7 +42,6 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.concurrent.Executors;
 
 @Configuration
@@ -67,8 +64,21 @@ public class AppConfig {
                 Duration.ofMillis(http.getAlpacaMinIntervalMillis()));
     }
 
+    /**
+     * One SEC rate limiter shared by every SEC client (fundamentals + 13F), so their combined
+     * traffic stays under SEC's 10 requests/second fair-access limit.
+     */
     @Bean
-    ProviderGateway providerGateway(DataProperties data, Clock clock, ResilientExecutor alpacaExecutor) {
+    ResilientExecutor secExecutor(DataProperties data) {
+        DataProperties.Http http = data.getHttp();
+        return ResilientExecutor.standard("SEC EDGAR", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
+                Duration.ofMillis(http.getSecMinIntervalMillis()));
+    }
+
+    @Bean
+    ProviderGateway providerGateway(DataProperties data, Clock clock, ResilientExecutor alpacaExecutor,
+                                    ResilientExecutor secExecutor,
+                                    com.lhakpa.stock_analyzer11102026.thirteenf.SecThirteenFProvider thirteenF) {
         if (data.getMode() == DataProperties.Mode.DEMO) {
             return new ProviderGateway(new DemoMarketDataProvider(clock), new DemoFundamentalsProvider(clock),
                     new DemoInstitutionalDataProvider(clock));
@@ -84,9 +94,8 @@ public class AppConfig {
                 alpacaExecutor, clock);
         FundamentalsProvider fundamentals = new SecEdgarFundamentalsProvider(client, data.getSec().getTickersUrl(),
                 data.getSec().getCompanyFactsUrl(), data.getSec().getUserAgent(),
-                ResilientExecutor.standard("SEC EDGAR", http.getMaxAttempts(), Duration.ofMillis(http.getBackoffMillis()),
-                        Duration.ofMillis(http.getSecMinIntervalMillis())), new SecCompanyFactsParser(), clock);
-        return new ProviderGateway(market, fundamentals, new NotYetAvailableInstitutionalProvider());
+                secExecutor, new SecCompanyFactsParser(), clock);
+        return new ProviderGateway(market, fundamentals, thirteenF);
     }
 
     @Bean
@@ -264,6 +273,63 @@ public class AppConfig {
         return new PaperTradingService(positions, bars, scoring);
     }
 
+    // ── SEC 13F institutional holdings ────────────────────────────────────────
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFStore thirteenFStore(JdbcTemplate jdbc) {
+        return new com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFStore(jdbc);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.thirteenf.SecThirteenFProvider secThirteenFProvider(
+            com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFStore store) {
+        return new com.lhakpa.stock_analyzer11102026.thirteenf.SecThirteenFProvider(store);
+    }
+
+    /** LIVE mode only (null bean in DEMO): loads filings from SEC and maps CUSIPs via OpenFIGI. */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader thirteenFLoader(
+            DataProperties data, ResilientExecutor secExecutor, Clock clock,
+            com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFStore store,
+            com.lhakpa.stock_analyzer11102026.thirteenf.SecThirteenFProvider provider,
+            @org.springframework.beans.factory.annotation.Value("${app.thirteenf.quarters:8}") int quarters,
+            @org.springframework.beans.factory.annotation.Value("${app.thirteenf.openfigi-url:https://api.openfigi.com/v3/mapping}") String figiUrl,
+            @org.springframework.beans.factory.annotation.Value("${app.thirteenf.openfigi-api-key:}") String figiKey) {
+        if (data.getMode() != DataProperties.Mode.LIVE) {
+            return null;
+        }
+        DataProperties.Http http = data.getHttp();
+        SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
+        rf.setConnectTimeout(Duration.ofMillis(http.getConnectTimeoutMillis()));
+        rf.setReadTimeout(Duration.ofMillis(http.getReadTimeoutMillis()));
+        RestClient client = RestClient.builder().requestFactory(rf).build();
+        var parser = new com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFParser();
+        var source = new com.lhakpa.stock_analyzer11102026.thirteenf.SecEdgarThirteenFSource(client,
+                "https://data.sec.gov/submissions", "https://www.sec.gov/Archives/edgar/data",
+                data.getSec().getUserAgent(), parser, secExecutor);
+        boolean keyed = figiKey != null && !figiKey.isBlank();
+        // OpenFIGI: 25 req/min without a key, 250 req/min with one; 429s back off from 6.5s
+        var figi = new com.lhakpa.stock_analyzer11102026.thirteenf.OpenFigiCusipMapper(client, figiUrl, figiKey,
+                ResilientExecutor.standard("OpenFIGI", 4, Duration.ofMillis(6500),
+                        Duration.ofMillis(keyed ? 250 : 2500)));
+        return new com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader(store, source, parser, figi, clock,
+                quarters, provider::invalidate);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner thirteenFRunner(
+            java.util.Optional<com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader> loader) {
+        com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner.Job job = loader
+                .<com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner.Job>map(l -> cik -> cik == null
+                        ? l.loadAll() : l.load(cik))
+                .orElse(null);
+        return new com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner(job, Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "13f-loader");
+            t.setDaemon(true);
+            return t;
+        }));
+    }
+
     @Bean
     com.lhakpa.stock_analyzer11102026.watchlist.WatchlistService watchlistService(
             JdbcTemplate jdbc, AnalysisService analysis, ScoringProperties scoring, PriceBarStore bars, Clock clock) {
@@ -295,23 +361,5 @@ public class AppConfig {
             t.setDaemon(true);
             return t;
         }), universe, watchlist::check);
-    }
-
-    /** Live 13F ingestion is planned for Phase 3; until then live mode reports institutional data as unavailable. */
-    static final class NotYetAvailableInstitutionalProvider implements InstitutionalDataProvider {
-        @Override
-        public Optional<HoldingsSummary> holdings(String ticker) {
-            return Optional.empty();
-        }
-
-        @Override
-        public String name() {
-            return "SEC 13F (not yet implemented — Phase 3)";
-        }
-
-        @Override
-        public boolean configured() {
-            return false;
-        }
     }
 }

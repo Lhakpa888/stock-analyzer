@@ -41,6 +41,10 @@ public class InstitutionalSponsorshipScorer implements CanSlimComponent {
         } else {
             b.warn("No tracked managers report a current position" + period);
         }
+        if (h.positions().isEmpty()) {
+            b.warn("13F data reflects quarter-end holdings disclosed up to 45 days later");
+            return b.build(); // no holders: nothing to score for changes (not "neutral")
+        }
         String change = format("Reported holding changes: %d new, %d increased, %d reduced, %d sold out",
                 h.count(Change.NEW), h.count(Change.INCREASED), h.count(Change.REDUCED), h.count(Change.SOLD_OUT));
         if (net > 0) {
