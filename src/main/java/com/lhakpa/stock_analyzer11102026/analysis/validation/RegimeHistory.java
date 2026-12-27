@@ -8,9 +8,9 @@ import com.lhakpa.stock_analyzer11102026.domain.PriceSeries;
 import com.lhakpa.stock_analyzer11102026.domain.Timeframe;
 
 import java.time.LocalDate;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Point-in-time market regime per date, reconstructed from benchmark bar history and memoized —
@@ -21,7 +21,7 @@ public class RegimeHistory {
 
     private final List<PriceSeries> bench;
     private final MarketRegimeAnalyzer analyzer;
-    private final Map<LocalDate, MarketRegime> cache = new HashMap<>();
+    private final Map<LocalDate, MarketRegime> cache = new ConcurrentHashMap<>(); // shared by concurrent backtests
 
     public RegimeHistory(Map<String, List<PriceBar>> benchBars, MarketRegimeAnalyzer analyzer) {
         this.analyzer = analyzer;

@@ -263,4 +263,29 @@ class CandleEngineTest {
         assertThat(p.uptrend()).isTrue();
         assertThat(p.levelKind()).isIn("SMA20", "SMA50");
     }
+
+    @Test
+    void levelsKeepRecentZonesWhenHistoryHasMoreClustersThanMaxLevels() {
+        // 40 rising zig-zag cycles: every 8-bar cycle makes a new swing low and high ~4% above the last,
+        // so the history holds far more than 12 distinct zones. The newest zone must not be crowded out.
+        List<PriceBar> bars = new ArrayList<>();
+        LocalDate d = LocalDate.of(2023, 1, 1);
+        double[] shape = {1.00, 1.03, 1.06, 1.09, 1.12, 1.09, 1.06, 1.05};
+        for (int k = 0; k < 40; k++) {
+            double base = 100 * Math.pow(1.04, k);
+            for (double f : shape) {
+                double c = base * f;
+                bars.add(new PriceBar(d, c, c * 1.001, c * 0.999, c, 1_000_000));
+                d = d.plusDays(1);
+            }
+        }
+        List<MarketStructure.Swing> swings = MarketStructure.swings(bars, 3);
+        LocalDate newestSwing = swings.get(swings.size() - 1).date();
+
+        List<MarketStructure.Level> lv = MarketStructure.levels(bars, 3, 0.015, 12);
+
+        assertThat(lv).hasSize(12);
+        assertThat(lv.stream().map(MarketStructure.Level::lastTest)).contains(newestSwing);
+        assertThat(lv).isSortedAccordingTo(java.util.Comparator.comparingDouble(MarketStructure.Level::price));
+    }
 }

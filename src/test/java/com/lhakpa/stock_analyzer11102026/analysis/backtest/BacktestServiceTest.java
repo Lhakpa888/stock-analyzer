@@ -1,5 +1,6 @@
 package com.lhakpa.stock_analyzer11102026.analysis.backtest;
 
+import com.lhakpa.stock_analyzer11102026.analysis.market.MarketRegime;
 import com.lhakpa.stock_analyzer11102026.analysis.scoring.ScoringProperties;
 import com.lhakpa.stock_analyzer11102026.domain.PriceBar;
 import com.lhakpa.stock_analyzer11102026.ingestion.PriceBarStore;
@@ -10,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -89,5 +92,25 @@ class BacktestServiceTest {
     void strategiesAreListed() {
         Map<String, String> strategies = service.strategies();
         assertThat(strategies).containsKeys("breakout", "buyhold");
+    }
+
+    @Test
+    void regimeHistoryPicksUpBenchmarkBarsIngestedAfterAnEarlierRun() {
+        List<PriceBar> first = flat(150); // < 201 bars: regime not computable yet
+        store.insert("SPY", first, "test", "iex", Instant.EPOCH);
+        store.insert("QQQ", first, "test", "iex", Instant.EPOCH);
+        LocalDate early = first.get(first.size() - 1).date();
+        assertThat(service.regimeHistory().at(early)).isEqualTo(MarketRegime.UNKNOWN);
+
+        List<PriceBar> all = new ArrayList<>(first);
+        for (int i = 0; i < 100; i++) {
+            all.add(bar(all, 100, 100.5, 99.5, 100, 1_000_000));
+        }
+        List<PriceBar> added = all.subList(first.size(), all.size());
+        store.insert("SPY", added, "test", "iex", Instant.EPOCH);
+        store.insert("QQQ", added, "test", "iex", Instant.EPOCH);
+        LocalDate later = all.get(all.size() - 1).date();
+
+        assertThat(service.regimeHistory().at(later)).isNotEqualTo(MarketRegime.UNKNOWN);
     }
 }
