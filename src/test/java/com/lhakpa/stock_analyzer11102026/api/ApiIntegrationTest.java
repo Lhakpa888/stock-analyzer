@@ -75,6 +75,17 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void momentumEndpointsAreServedAndSayTooEarlyWithoutHistory() throws Exception {
+        mvc.perform(get("/api/v1/backtests/momentum"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.report.verdict").value("TOO_EARLY_TO_TELL"))
+                .andExpect(jsonPath("$.history.lookbackYearsSetting").isNumber());
+        mvc.perform(get("/api/v1/momentum/top"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.top").isArray());
+    }
+
+    @Test
     void completedScanIsServedByRadarAndHistoryEndpoints() throws Exception {
         ScanRunEntity run = scanService.scan("MANUAL");
 
