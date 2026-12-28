@@ -86,6 +86,21 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void bookMomentumEndpointsAreServedAndSayWhyThereIsNoResultWithoutHistory() throws Exception {
+        mvc.perform(get("/api/v1/backtests/momentum/book"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.report.versionsTried").value(4))
+                .andExpect(jsonPath("$.report.notes[0]").value(org.hamcrest.Matchers.startsWith(
+                        "Not enough price history")))
+                .andExpect(jsonPath("$.testableRebalances").isNumber())
+                .andExpect(jsonPath("$.history.lookbackYearsSetting").isNumber());
+        mvc.perform(get("/api/v1/momentum/book/top"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.held").isArray())
+                .andExpect(jsonPath("$.removed").isArray());
+    }
+
+    @Test
     void completedScanIsServedByRadarAndHistoryEndpoints() throws Exception {
         ScanRunEntity run = scanService.scan("MANUAL");
 

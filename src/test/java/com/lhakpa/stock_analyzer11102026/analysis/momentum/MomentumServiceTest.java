@@ -74,4 +74,24 @@ class MomentumServiceTest {
         assertThat(r.report().versions()).isEmpty();
         assertThat(r.history().testableMonths()).isZero();
     }
+
+    @Test
+    void theBookVersionRunsOnStoredCommonStocksAndCountsTestableRebalances() {
+        store("SPY", 330, 100);
+        store("XLK", 330, 50);
+        store("AAA", 330, 20);
+        master("XLK", "ETF");
+
+        MomentumService service = new MomentumService(store, jdbc, List.of("SPY"), 3);
+        MomentumService.BookResult r = service.bookBacktest();
+        MomentumBacktest.BookRanking top = service.bookTop();
+
+        // 330 weekday sessions from 2025-01-01: one book ranking day (Feb 27, 2026) after 252 sessions, so none to test
+        assertThat(r.testableRebalances()).isZero();
+        assertThat(r.report().versions()).isEmpty();
+        assertThat(r.report().notes().get(0)).startsWith("Not enough price history");
+        assertThat(top.eligible()).isEqualTo(1);
+        assertThat(top.held().size() + top.removed().size()).isEqualTo(1);
+        assertThat(top.removed()).allSatisfy(c -> assertThat(c.symbol()).isEqualTo("AAA"));
+    }
 }
