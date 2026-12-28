@@ -81,14 +81,18 @@ src/main/java/com/lhakpa/stock_analyzer11102026/
 │                   WikipediaConstituentsParser, UniverseRefreshService
 ├── paper/          PaperTradingService + PaperPositionStore (sim only — never live orders)
 ├── watchlist/      WatchlistService + WatchlistStore (end-of-day checks, transition-only alerts)
+├── thirteenf/      SEC 13F holdings: ThirteenFLoader (EDGAR filings, OpenFIGI CUSIP→ticker), ThirteenFStore,
+│                   SecThirteenFProvider (InstitutionalDataProvider), ThirteenFRunner (background + weekly load)
 ├── persistence/    JPA entities/repos for analysis_run, scan_run, scan_candidate
 └── domain/         PriceBar, PriceSeries, FundamentalsSnapshot, Timeframe, enums
 
 src/main/resources/db/migration/   V1 analysis_run · V2 scan tables · V3 price_history
                                    V4 paper_position · V5 universe · V6 validation_job
-                                   V7 watchlist
+                                   V7 watchlist · V8 institutional_13f · V9 scan_pick_report
+                                   V10 scan_data_gaps
 frontend/src/
-├── App.tsx         tab router: Radar · Analyze · Watchlist · Market · Backtest · Paper · Validate · Ingestion
+├── App.tsx         tab router: Radar · Scoreboard · Analyze · Watchlist · Market · Managers · Backtest · Paper ·
+│                   Validate · Ingestion
 ├── api.ts          fetch wrappers (all /api/v1/*)
 ├── ErrorBoundary.tsx  per-tab isolation
 ├── views/          one per tab; AnalyzeView.test.tsx is a unit test (fixtures in __fixtures__/)
@@ -107,6 +111,8 @@ frontend/e2e/app.spec.ts   Playwright suite (12 tests: 7 tab smoke tests + 5 flo
 - Watchlist: `GET /watchlist` · `POST /watchlist` · `DELETE /watchlist/{symbol}` · `POST /watchlist/check`
   · `GET /watchlist/alerts` · `POST /watchlist/alerts/{id}/read` · `POST /watchlist/alerts/read-all`
 - Ingestion: `GET /ingestion/status` · `POST /ingestion/runs`
+- 13F managers: `GET /managers` · `POST /managers` (`{"cik"}`) · `DELETE /managers/{cik}` · `POST /managers/load`
+  · `GET /managers/load-status` · `GET /managers/{cik}/holdings`
 - Universes: `GET /universes` · `GET /universes/{name}/symbols` · `POST /universes/refresh`
 - Validation: `POST /validation/jobs` · `GET /validation/jobs` · `GET /validation/jobs/{id}`
   · `GET /validation/jobs/{id}/result` · `POST /validation/jobs/{id}/resume`
@@ -152,7 +158,15 @@ Job lifecycle in `ValidationJobService` / `ValidationJobStore`:
 `DATA_MODE=DEMO` (default): fully deterministic synthetic data — no credentials,
 no network. `DATA_MODE=LIVE`: Alpaca `/v2` bars + assets (`ALPACA_API_KEY`/
 `ALPACA_API_SECRET` via env or `secret.env` — never hardcode), SEC EDGAR companyfacts
-(`SEC_USER_AGENT` required by SEC policy). All provider calls go through
+(`SEC_USER_AGENT` required by SEC policy).
+
+**SEC 13F holdings** (`thirteenf/`, Managers tab): tracked managers' quarter-end holdings from EDGAR 13F-HR
+filings (last `THIRTEENF_QUARTERS`, default 8), with CUSIPs mapped to tickers by OpenFIGI (optional
+`OPENFIGI_API_KEY`, about 10x faster). `ThirteenFRunner` loads in the background, one load at a time, on demand
+or weekly (`THIRTEENF_CRON`, default Saturday 8 AM America/New_York, only while the app runs). Loading needs LIVE
+mode and a non-blank `SEC_USER_AGENT`; otherwise the loader bean is null and the runner reports why
+(`unavailableReason`) instead of starting a load that fails for every manager. 13F data is quarter-end holdings
+filed up to 45 days late, never live trades. All provider calls go through
 `ResilientExecutor` (bounded retry + min-interval rate limiting — Alpaca ~310ms,
 SEC ~120ms). Provider failures are never cached; `ProviderUnavailableException`/
 `TickerNotFoundException` map to 503/404. **Never place real orders** —

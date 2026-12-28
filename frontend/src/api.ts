@@ -341,6 +341,41 @@ export interface MomentumTop {
   top: { rank: number; symbol: string; momentumPct: number; close: number; avgDollarVolume: number }[];
 }
 
+// --- SEC 13F fund managers (/api/v1/managers). ---
+export interface ManagerSnapshot {
+  cik: string;
+  name: string;
+  active: boolean;
+  lastLoadedAt: string | null;
+  lastError: string | null;
+  latestPeriod: string | null;
+  latestFiling: string | null;
+  holdings: number;
+}
+export type HoldingChange = 'NEW' | 'INCREASED' | 'REDUCED' | 'UNCHANGED' | 'SOLD_OUT';
+export interface ManagerHolding {
+  cusip: string;
+  ticker: string | null;
+  issuer: string;
+  shares: number;
+  valueUsd: number;
+  weightPct: number | null;
+  change: HoldingChange;
+  sharesChangePct: number | null;
+}
+export interface ManagersLoadStatus {
+  available: boolean;
+  running: boolean;
+  lastStartedAt: string | null;
+  lastFinishedAt: string | null;
+  lastSummary: {
+    managers: number; failed: number; filingsLoaded: number; cusipsMapped: number;
+    results: { cik: string; filingsLoaded: number; error: string | null }[];
+  } | null;
+  lastError: string | null;
+  unavailableReason: string | null;
+}
+
 export interface PaperPosition {
   id: number; symbol: string; shares: number;
   entryDate: string; entryPrice: number; stopPrice: number;
@@ -411,6 +446,13 @@ export const api = {
     const r = await fetch(`/api/v1/ingestion/runs${q}`, { method: 'POST' });
     return r.json() as Promise<{ accepted: boolean; reason?: string; symbols?: string[] }>;
   },
+  managers: () => get<ManagerSnapshot[]>('/api/v1/managers'),
+  addManager: (cik: string) => send<unknown>('/api/v1/managers', 'POST', { cik }),
+  removeManager: (cik: string) => send<void>(`/api/v1/managers/${encodeURIComponent(cik)}`, 'DELETE'),
+  loadManagers: () => send<{ accepted: boolean; reason?: string }>('/api/v1/managers/load', 'POST'),
+  managersLoadStatus: () => get<ManagersLoadStatus>('/api/v1/managers/load-status'),
+  managerHoldings: (cik: string) =>
+    get<ManagerHolding[]>(`/api/v1/managers/${encodeURIComponent(cik)}/holdings`),
   watchlist: () => get<WatchlistItem[]>('/api/v1/watchlist'),
   addToWatchlist: (symbol: string) => send<WatchlistItem>('/api/v1/watchlist', 'POST', { symbol }),
   removeFromWatchlist: (symbol: string) =>

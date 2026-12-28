@@ -27,6 +27,15 @@ An intelligent stock research and quantitative trading platform designed to disc
 - Historical strategy backtesting
 - Statistical confidence and risk analysis
 
+### Fund managers (SEC 13F)
+- The **Managers** tab lists the fund managers the app tracks (14 to start with), with each fund's latest quarter, filing date, number of holdings, last load and any error.
+- Click a fund to see its holdings: ticker (linked to Analyze), company, shares, value, percent of the reported holdings, and whether the position is New, Increased, Reduced, Unchanged or Sold out since the quarter before.
+- Add a fund by its SEC number (CIK), or remove one. **Load filings now** loads new filings for every fund and shows progress.
+- 13F filings show quarter-end holdings. Funds file them up to 45 days after the quarter ends, so they can be weeks old, and they are not live trades.
+- Loading needs LIVE mode and `SEC_USER_AGENT` (a contact e-mail; SEC requires it). Without either, the tab says why and the load and add controls are off.
+- New filings are loaded every Saturday at 8 AM New York time, but only while the app is running (`THIRTEENF_CRON` changes the schedule).
+- Optional `OPENFIGI_API_KEY`: OpenFIGI turns each holding's CUSIP into a ticker. It works without a key, and a free key makes it about 10 times faster.
+
 ### Trading Simulation
 - Simulated paper trading on an internal ledger (no orders are ever sent to Alpaca or any broker)
 - Strategy performance tracking
@@ -100,6 +109,8 @@ Then open http://localhost:5173.
    Price download is only available in LIVE mode.
 
 3. Run a scan from the **Radar** tab (**Run scan**). A scheduled scan also runs after the US close on weekdays.
+
+4. Load SEC 13F filings for the tracked fund managers from the **Managers** tab (**Load filings now**). This needs `SEC_USER_AGENT`.
 
 ### Tests
 

@@ -9,11 +9,12 @@ import PaperView from './views/PaperView';
 import ValidationView from './views/ValidationView';
 import WatchlistView from './views/WatchlistView';
 import ScoreboardView from './views/ScoreboardView';
+import ManagersView from './views/ManagersView';
 import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
 import { openOnAnalyze } from './analyzeLink';
 
-const TABS = ['Radar', 'Scoreboard', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Scoreboard', 'Analyze', 'Watchlist', 'Market', 'Managers', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -46,6 +47,7 @@ export default function App() {
           {tab === 'Analyze' && <AnalyzeView />}
           {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
+          {tab === 'Managers' && <ManagersView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Backtest' && <BacktestView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Paper' && <PaperView />}
           {tab === 'Validate' && <ValidationView />}

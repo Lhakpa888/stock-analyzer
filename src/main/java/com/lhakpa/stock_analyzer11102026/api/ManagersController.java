@@ -49,8 +49,9 @@ public class ManagersController {
     @PostMapping
     @Operation(summary = "Track a manager by SEC CIK (name taken from SEC), then load its filings in the background")
     public ThirteenFStore.Manager add(@RequestBody AddRequest req) {
-        if (loader == null) {
-            throw new IllegalArgumentException("Adding managers requires LIVE data mode and SEC_USER_AGENT");
+        if (loader == null || !runner.available()) {
+            throw new IllegalArgumentException(runner.unavailableReason() != null ? runner.unavailableReason()
+                    : "Adding managers requires LIVE data mode and SEC_USER_AGENT");
         }
         ThirteenFStore.Manager m = loader.addManager(req.cik());
         runner.trigger(m.cik()); // false if a load is running; the weekly/next full load picks it up
@@ -73,7 +74,7 @@ public class ManagersController {
         Map<String, Object> out = new LinkedHashMap<>();
         if (!runner.available()) {
             out.put("accepted", false);
-            out.put("reason", "13F loading requires LIVE data mode and SEC_USER_AGENT");
+            out.put("reason", runner.unavailableReason());
             return out;
         }
         boolean accepted = runner.trigger(null);
