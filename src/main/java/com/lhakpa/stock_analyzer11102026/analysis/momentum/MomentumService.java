@@ -51,6 +51,25 @@ public class MomentumService {
                 history(stocks, bench));
     }
 
+    /** The book version's test, with the stored history and how many book rebalances it leaves to test. */
+    public record BookResult(MomentumBacktest.BookReport report, History history, int testableRebalances) { }
+
+    public BookResult bookBacktest() {
+        Map<String, List<PriceBar>> stocks = commonStocks();
+        List<PriceBar> bench = store.load(benchmark, FIRST, LAST);
+        List<LocalDate> cal = bench.stream().map(PriceBar::date).toList();
+        int rebalances = Math.max(0, MomentumBacktest.bookRankDays(cal, MomentumBacktest.Rules.DEFAULT,
+                MomentumBacktest.BookRules.DEFAULT).size() - 1);
+        return new BookResult(MomentumBacktest.runBook(stocks, bench, benchmark, MomentumBacktest.Rules.DEFAULT,
+                MomentumBacktest.BookRules.DEFAULT), history(stocks, bench), rebalances);
+    }
+
+    /** Today's book ranking, with each stock's beta, smoothness and the step that removed it. A list only. */
+    public MomentumBacktest.BookRanking bookTop() {
+        return MomentumBacktest.latestBook(commonStocks(), store.load(benchmark, FIRST, LAST),
+                MomentumBacktest.Rules.DEFAULT, MomentumBacktest.BookRules.DEFAULT);
+    }
+
     /** Today's ranking on the latest stored session. A list only: no orders are placed or suggested. */
     public MomentumBacktest.Ranking top() {
         return MomentumBacktest.latest(commonStocks(), store.load(benchmark, FIRST, LAST),

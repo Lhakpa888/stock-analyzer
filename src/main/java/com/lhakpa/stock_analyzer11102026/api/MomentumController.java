@@ -26,6 +26,20 @@ public class MomentumController {
         return service.backtest();
     }
 
+    @GetMapping("/backtests/momentum/book")
+    @Operation(summary = "The Quantitative Momentum book's version (beta cut, top 10%, smoothest half, quarterly) "
+            + "vs the same without the smoothness step, monthly momentum, equal weight and SPY; after costs")
+    public MomentumService.BookResult bookBacktest() {
+        return service.bookBacktest();
+    }
+
+    @GetMapping("/momentum/book/top")
+    @Operation(summary = "Today's book ranking: held stocks with beta and smoothness, and every removed stock with "
+            + "the step that removed it. A list only")
+    public MomentumBacktest.BookRanking bookTop() {
+        return service.bookTop();
+    }
+
     @GetMapping("/momentum/top")
     @Operation(summary = "Today's top 20 by 12-1 month momentum, with rank and momentum return. A list only")
     public MomentumBacktest.Ranking top() {
