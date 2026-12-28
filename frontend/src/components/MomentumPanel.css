@@ -9,5 +9,6 @@
 .momentum-chart .line-1, .legend-item .line-1 { stroke: var(--partial); }
 .momentum-chart .line-2, .legend-item .line-2 { stroke: var(--text); }
 .momentum-chart .line-3, .legend-item .line-3 { stroke: var(--muted); }
+.momentum-chart .line-4, .legend-item .line-4 { stroke: var(--fail); }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
 @media print { .momentum-chart { break-inside: avoid; } }
