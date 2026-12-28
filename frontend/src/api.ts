@@ -341,41 +341,6 @@ export interface MomentumTop {
   top: { rank: number; symbol: string; momentumPct: number; close: number; avgDollarVolume: number }[];
 }
 
-// --- SEC 13F fund managers (/api/v1/managers). ---
-export interface ManagerSnapshot {
-  cik: string;
-  name: string;
-  active: boolean;
-  lastLoadedAt: string | null;
-  lastError: string | null;
-  latestPeriod: string | null;
-  latestFiling: string | null;
-  holdings: number;
-}
-export type HoldingChange = 'NEW' | 'INCREASED' | 'REDUCED' | 'UNCHANGED' | 'SOLD_OUT';
-export interface ManagerHolding {
-  cusip: string;
-  ticker: string | null;
-  issuer: string;
-  shares: number;
-  valueUsd: number;
-  weightPct: number | null;
-  change: HoldingChange;
-  sharesChangePct: number | null;
-}
-export interface ManagersLoadStatus {
-  available: boolean;
-  running: boolean;
-  lastStartedAt: string | null;
-  lastFinishedAt: string | null;
-  lastSummary: {
-    managers: number; failed: number; filingsLoaded: number; cusipsMapped: number;
-    results: { cik: string; filingsLoaded: number; error: string | null }[];
-  } | null;
-  lastError: string | null;
-  unavailableReason: string | null;
-}
-
 export interface PaperPosition {
   id: number; symbol: string; shares: number;
   entryDate: string; entryPrice: number; stopPrice: number;
@@ -617,6 +582,41 @@ export interface JobLaunch {
 }
 
 // --- watchlist (/api/v1/watchlist) ---
+// --- SEC 13F fund managers (/api/v1/managers). ---
+export interface ManagerSnapshot {
+  cik: string;
+  name: string;
+  active: boolean;
+  lastLoadedAt: string | null;
+  lastError: string | null;
+  latestPeriod: string | null;
+  latestFiling: string | null;
+  holdings: number;
+}
+export type HoldingChange = 'NEW' | 'INCREASED' | 'REDUCED' | 'UNCHANGED' | 'SOLD_OUT';
+export interface ManagerHolding {
+  cusip: string;
+  ticker: string | null;
+  issuer: string;
+  shares: number;
+  valueUsd: number;
+  weightPct: number | null;
+  change: HoldingChange;
+  sharesChangePct: number | null;
+}
+export interface ManagersLoadStatus {
+  available: boolean;
+  running: boolean;
+  lastStartedAt: string | null;
+  lastFinishedAt: string | null;
+  lastSummary: {
+    managers: number; failed: number; filingsLoaded: number; cusipsMapped: number;
+    results: { cik: string; filingsLoaded: number; error: string | null }[];
+  } | null;
+  lastError: string | null;
+  unavailableReason: string | null;
+}
+
 export interface WatchlistItem {
   id: number; symbol: string; stopLevel: number | null; lastState: string | null; lastBreakout: boolean;
   lastCheckedDate: string | null; lastClose: number | null; lastEntry: number | null;
