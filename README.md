@@ -62,7 +62,7 @@ cp secret.env.example secret.env
 - **DEMO mode** (the default when `DATA_MODE` isn't set): fully synthetic data, no keys and no network for prices. Good for trying the app.
 - **LIVE mode** (`DATA_MODE=LIVE`, as in the example file): real data from Alpaca and SEC EDGAR. Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` (paper-account keys are fine: the app only reads data), `ALPACA_FEED` (`iex` is free, `sip` is the paid full feed) and `SEC_USER_AGENT` (must include a contact e-mail, per SEC policy).
 
-Other useful settings, all optional: `SCAN_UNIVERSE` (default `ALPACA_LIQUID`; or `SP500`, `NASDAQ100`, `NASDAQ_ALL`, `NASDAQ_ETFS`, `ETFS`, `ALL` once universes are refreshed), `SCAN_UNIVERSE_MAX` (default 250, 0 = no cap), `SCAN_PRICE_FILTER_ENABLED` / `SCAN_MIN_PRICE` / `SCAN_MAX_PRICE` (default $20 to $50), `INGESTION_ENABLED` (scheduled price download, default off), `INGESTION_SYMBOLS`, `INGESTION_UNIVERSE_SIZE`. See `src/main/resources/application.properties` for the full list.
+Other useful settings, all optional: `SCAN_UNIVERSE` (default `ALPACA_LIQUID`; or `SP500`, `NASDAQ100`, `NASDAQ_ALL`, `NASDAQ_ETFS`, `ETFS`, `ALL` once universes are refreshed), `SCAN_UNIVERSE_MAX` (default 250, 0 = no cap), `SCAN_PRICE_FILTER_ENABLED` (default `false`, so the scan covers every price; set `true` to apply `SCAN_MIN_PRICE` / `SCAN_MAX_PRICE`, default $20 to $50), `INGESTION_ENABLED` (scheduled price download, default off), `INGESTION_SYMBOLS`, `INGESTION_UNIVERSE_SIZE`. See `src/main/resources/application.properties` for the full list.
 
 ### Run it
 
