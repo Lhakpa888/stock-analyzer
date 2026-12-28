@@ -150,6 +150,7 @@ details[open] summary { margin-bottom: 8px; }
 
 /* Pick Scoreboard: signed bars from a centre line, each with its value in text */
 .table-scroll { overflow-x: auto; }
+.notice-box { border-left: 3px solid var(--partial); padding: 6px 10px; margin: 8px 0; font-size: 13px; }
 .board-bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
 .board-bar-label { min-width: 150px; font-variant-numeric: tabular-nums; font-size: 13px; }
 .board-bar-track { position: relative; flex: 1; min-width: 120px; height: 10px; background: #21262d; border-radius: 3px; }

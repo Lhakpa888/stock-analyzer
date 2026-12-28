@@ -293,7 +293,20 @@ public class AppConfig {
         return new com.lhakpa.stock_analyzer11102026.thirteenf.SecThirteenFProvider(store);
     }
 
-    /** LIVE mode only (null bean in DEMO): loads filings from SEC and maps CUSIPs via OpenFIGI. */
+    /** Why 13F loading is off, or null when it can run: it needs LIVE mode and an SEC_USER_AGENT. */
+    static String thirteenFUnavailableReason(DataProperties data) {
+        if (data.getMode() != DataProperties.Mode.LIVE) {
+            return "13F loading needs LIVE data mode (DATA_MODE=LIVE); DEMO mode shows no real filings.";
+        }
+        String ua = data.getSec().getUserAgent();
+        if (ua == null || ua.isBlank()) {
+            return "SEC_USER_AGENT is not set. SEC requires a contact e-mail in it before filings can be loaded; "
+                    + "add it to secret.env and restart the app.";
+        }
+        return null;
+    }
+
+    /** LIVE mode with SEC_USER_AGENT only (null bean otherwise): loads filings from SEC, maps CUSIPs via OpenFIGI. */
     @Bean
     com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader thirteenFLoader(
             DataProperties data, ResilientExecutor secExecutor, Clock clock,
@@ -302,7 +315,7 @@ public class AppConfig {
             @org.springframework.beans.factory.annotation.Value("${app.thirteenf.quarters:8}") int quarters,
             @org.springframework.beans.factory.annotation.Value("${app.thirteenf.openfigi-url:https://api.openfigi.com/v3/mapping}") String figiUrl,
             @org.springframework.beans.factory.annotation.Value("${app.thirteenf.openfigi-api-key:}") String figiKey) {
-        if (data.getMode() != DataProperties.Mode.LIVE) {
+        if (thirteenFUnavailableReason(data) != null) {
             return null;
         }
         DataProperties.Http http = data.getHttp();
@@ -325,7 +338,7 @@ public class AppConfig {
 
     @Bean
     com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner thirteenFRunner(
-            java.util.Optional<com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader> loader) {
+            java.util.Optional<com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFLoader> loader, DataProperties data) {
         com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner.Job job = loader
                 .<com.lhakpa.stock_analyzer11102026.thirteenf.ThirteenFRunner.Job>map(l -> cik -> cik == null
                         ? l.loadAll() : l.load(cik))
@@ -334,7 +347,7 @@ public class AppConfig {
             Thread t = new Thread(r, "13f-loader");
             t.setDaemon(true);
             return t;
-        }));
+        }), job == null ? thirteenFUnavailableReason(data) : null);
     }
 
     @Bean
