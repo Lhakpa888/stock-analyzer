@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { api, type BacktestReport, type BacktestSettings } from '../api';
 import OutOfSample from '../components/OutOfSample';
 import MomentumPanel from '../components/MomentumPanel';
+import BookMomentumPanel from '../components/BookMomentumPanel';
 
 export default function BacktestView({ onAnalyze }: { onAnalyze?: (ticker: string) => void } = {}) {
   const [strategies, setStrategies] = useState<string[]>([]);
@@ -162,6 +163,7 @@ export default function BacktestView({ onAnalyze }: { onAnalyze?: (ticker: strin
         </>
       )}
       <MomentumPanel onAnalyze={onAnalyze} />
+      <BookMomentumPanel onAnalyze={onAnalyze} />
     </>
   );
 }
