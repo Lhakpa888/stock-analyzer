@@ -20,8 +20,9 @@ public class ThirteenFRunner {
         ThirteenFLoader.Summary run(String cik);
     }
 
+    /** {@code unavailableReason} says why loading is off; null when {@code available}. */
     public record Status(boolean available, boolean running, Instant lastStartedAt, Instant lastFinishedAt,
-                         ThirteenFLoader.Summary lastSummary, String lastError) { }
+                         ThirteenFLoader.Summary lastSummary, String lastError, String unavailableReason) { }
 
     private static final Logger log = LoggerFactory.getLogger(ThirteenFRunner.class);
 
@@ -32,10 +33,22 @@ public class ThirteenFRunner {
     private volatile Instant lastFinishedAt;
     private volatile ThirteenFLoader.Summary lastSummary;
     private volatile String lastError;
+    private final String unavailableReason;
 
     public ThirteenFRunner(Job job, Executor executor) {
+        this(job, executor, null);
+    }
+
+    public ThirteenFRunner(Job job, Executor executor, String unavailableReason) {
         this.job = job;
         this.executor = executor;
+        this.unavailableReason = job != null ? null
+                : unavailableReason != null ? unavailableReason : "13F loading requires LIVE data mode and SEC_USER_AGENT";
+    }
+
+    /** Why loading is off, or null when it can run. */
+    public String unavailableReason() {
+        return unavailableReason;
     }
 
     public boolean available() {
@@ -45,7 +58,7 @@ public class ThirteenFRunner {
     /** @return false when a load is already running */
     public boolean trigger(String cik) {
         if (!available()) {
-            throw new IllegalStateException("13F loading requires LIVE data mode and SEC_USER_AGENT");
+            throw new IllegalStateException(unavailableReason);
         }
         if (!running.compareAndSet(false, true)) {
             return false;
@@ -81,6 +94,7 @@ public class ThirteenFRunner {
     }
 
     public Status status() {
-        return new Status(available(), running.get(), lastStartedAt, lastFinishedAt, lastSummary, lastError);
+        return new Status(available(), running.get(), lastStartedAt, lastFinishedAt, lastSummary, lastError,
+                unavailableReason);
     }
 }

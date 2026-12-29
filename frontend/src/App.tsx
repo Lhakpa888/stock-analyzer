@@ -9,11 +9,14 @@ import PaperView from './views/PaperView';
 import ValidationView from './views/ValidationView';
 import WatchlistView from './views/WatchlistView';
 import ScoreboardView from './views/ScoreboardView';
+import ManagersView from './views/ManagersView';
+import TradeView from './views/TradeView';
 import { api } from './api';
 import ErrorBoundary from './ErrorBoundary';
 import { openOnAnalyze } from './analyzeLink';
+import { openOnTrade } from './tradeLink';
 
-const TABS = ['Radar', 'Scoreboard', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Scoreboard', 'Analyze', 'Watchlist', 'Market', 'Managers', 'Backtest', 'Paper', 'Trade', 'Validate', 'Ingestion'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -43,11 +46,13 @@ export default function App() {
         <ErrorBoundary section={tab.toLowerCase()} key={tab}>
           {tab === 'Radar' && <RadarView />}
           {tab === 'Scoreboard' && <ScoreboardView />}
-          {tab === 'Analyze' && <AnalyzeView />}
+          {tab === 'Analyze' && <AnalyzeView onTrade={(d) => { openOnTrade(d); setTab('Trade'); }} />}
           {tab === 'Watchlist' && <WatchlistView onUnreadChange={setUnread} />}
           {tab === 'Market' && <MarketView />}
+          {tab === 'Managers' && <ManagersView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Backtest' && <BacktestView onAnalyze={(t) => { openOnAnalyze(t); setTab('Analyze'); }} />}
           {tab === 'Paper' && <PaperView />}
+          {tab === 'Trade' && <TradeView />}
           {tab === 'Validate' && <ValidationView />}
           {tab === 'Ingestion' && <IngestionView />}
         </ErrorBoundary>

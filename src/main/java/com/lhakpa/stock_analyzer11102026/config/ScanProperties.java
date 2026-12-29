@@ -16,7 +16,7 @@ public class ScanProperties {
     private int topN = 10;
 
     // Eligibility filters applied before opportunity classification.
-    private boolean priceFilterEnabled = true; // false → scan all prices
+    private boolean priceFilterEnabled = false; // true → apply minPrice..maxPrice
     private Double minPrice = 20.0;  // null → no lower bound
     private Double maxPrice = 50.0;  // null → no upper bound
     private double minAvgDollarVolume50 = 5_000_000.0;

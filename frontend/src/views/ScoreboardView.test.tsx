@@ -112,6 +112,16 @@ describe('ScoreboardView', () => {
     expect(screen.getByText(/some groups that did well by luck/)).toBeInTheDocument();
   });
 
+  it('notes that scans moved from the $20 to $50 range to every price, and dates each pick', async () => {
+    serve(() => ({ body: board() }));
+    render(<ScoreboardView />);
+    expect(await screen.findByText(/only stocks priced \$20 to \$50.*cover every price/)).toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Scan date' })).toBeInTheDocument();
+    expect(within(table).getAllByRole('row').slice(1).every((r) => /\d{4}-\d{2}-\d{2}/.test(r.textContent ?? '')))
+      .toBe(true);
+  });
+
   it('shows the server error', async () => {
     serve(() => ({ status: 500, body: { detail: 'database is down' } }));
     render(<ScoreboardView />);

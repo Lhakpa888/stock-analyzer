@@ -6,7 +6,7 @@ import { test, expect, type Page, type ConsoleMessage } from '@playwright/test';
  * a terminal state. Requires frontend :5173 + backend :8080 running.
  */
 
-const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Validate', 'Ingestion'] as const;
+const TABS = ['Radar', 'Analyze', 'Watchlist', 'Market', 'Backtest', 'Paper', 'Trade', 'Validate', 'Ingestion'] as const;
 
 function watch(page: Page) {
   const consoleErrors: string[] = [];

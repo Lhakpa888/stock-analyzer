@@ -27,11 +27,31 @@ An intelligent stock research and quantitative trading platform designed to disc
 - Historical strategy backtesting
 - Statistical confidence and risk analysis
 
+### Fund managers (SEC 13F)
+- The **Managers** tab lists the fund managers the app tracks (14 to start with), with each fund's latest quarter, filing date, number of holdings, last load and any error.
+- Click a fund to see its holdings: ticker (linked to Analyze), company, shares, value, percent of the reported holdings, and whether the position is New, Increased, Reduced, Unchanged or Sold out since the quarter before.
+- Add a fund by its SEC number (CIK), or remove one. **Load filings now** loads new filings for every fund and shows progress.
+- 13F filings show quarter-end holdings. Funds file them up to 45 days after the quarter ends, so they can be weeks old, and they are not live trades.
+- Loading needs LIVE mode and `SEC_USER_AGENT` (a contact e-mail; SEC requires it). Without either, the tab says why and the load and add controls are off.
+- New filings are loaded every Saturday at 8 AM New York time, but only while the app is running (`THIRTEENF_CRON` changes the schedule).
+- Optional `OPENFIGI_API_KEY`: OpenFIGI turns each holding's CUSIP into a ticker. It works without a key, and a free key makes it about 10 times faster.
+
 ### Trading Simulation
-- Simulated paper trading on an internal ledger (no orders are ever sent to Alpaca or any broker)
+- Simulated paper trading on an internal ledger (the **Paper** tab never sends an order to Alpaca or any broker)
 - Strategy performance tracking
 - Risk management
 - Trade entry and exit evaluation
+
+### Trading at Alpaca
+The **Trade** tab buys and sells through your Alpaca account. It uses Alpaca's practice account by default. Real orders are sent only when you click **Place REAL order**, and only with `TRADING_MODE=REAL`. Nothing in the app places an order by itself.
+
+- Every order has a review step: practice or real money, shares, price, total, and the estimated loss if the stop is hit.
+- Buys are limit orders in whole shares, paid from cash only. Each carries a stop-loss held at Alpaca, so it works while the app is closed. A sharp drop can still sell below the stop price.
+- The stop starts working only when the buy has filled completely. The tab warns about any shares without a stop and offers to protect them.
+- An unfilled buy and a stop both expire after 90 days. The tab shows the date.
+- Sells are market orders during regular hours only. The stop has to be cancelled first; if the sell fails, the app puts it back.
+- **Cancel all unfilled buys** never cancels a protective stop.
+- If Alpaca doesn't answer, the order is shown as unknown and is never sent again by itself. Click **Check again** to resolve it.
 
 ## Setup
 
@@ -60,9 +80,19 @@ cp secret.env.example secret.env
 `secret.env` is gitignored and read from the folder you start the backend in. Real environment variables win over it. Never commit real keys.
 
 - **DEMO mode** (the default when `DATA_MODE` isn't set): fully synthetic data, no keys and no network for prices. Good for trying the app.
-- **LIVE mode** (`DATA_MODE=LIVE`, as in the example file): real data from Alpaca and SEC EDGAR. Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` (paper-account keys are fine: the app only reads data), `ALPACA_FEED` (`iex` is free, `sip` is the paid full feed) and `SEC_USER_AGENT` (must include a contact e-mail, per SEC policy).
+- **LIVE mode** (`DATA_MODE=LIVE`, as in the example file): real data from Alpaca and SEC EDGAR. Fill in `ALPACA_API_KEY` and `ALPACA_API_SECRET` (use paper-account keys: the Trade tab's practice mode uses them too), `ALPACA_FEED` (`iex` is free, `sip` is the paid full feed) and `SEC_USER_AGENT` (must include a contact e-mail, per SEC policy).
 
-Other useful settings, all optional: `SCAN_UNIVERSE` (default `ALPACA_LIQUID`; or `SP500`, `NASDAQ100`, `NASDAQ_ALL`, `NASDAQ_ETFS`, `ETFS`, `ALL` once universes are refreshed), `SCAN_UNIVERSE_MAX` (default 250, 0 = no cap), `SCAN_PRICE_FILTER_ENABLED` / `SCAN_MIN_PRICE` / `SCAN_MAX_PRICE` (default $20 to $50), `INGESTION_ENABLED` (scheduled price download, default off), `INGESTION_SYMBOLS`, `INGESTION_UNIVERSE_SIZE`. See `src/main/resources/application.properties` for the full list.
+Trading settings, all optional and only used in LIVE data mode:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `TRADING_MODE` | `PRACTICE` | `OFF`, `PRACTICE` (Alpaca paper account) or `REAL` (real money) |
+| `ALPACA_LIVE_API_KEY`, `ALPACA_LIVE_API_SECRET` | none | Live-account keys, used only when `TRADING_MODE=REAL` |
+| `MAX_ORDER_USD` | `1000` | Largest single buy in dollars; never limits a sell |
+
+The app has no login, so trading turns itself off if `SERVER_ADDRESS` opens the app to other computers. It also works only on this computer, from http://localhost:5173 (or http://127.0.0.1:5173).
+
+Other useful settings, all optional: `SCAN_UNIVERSE` (default `ALPACA_LIQUID`; or `SP500`, `NASDAQ100`, `NASDAQ_ALL`, `NASDAQ_ETFS`, `ETFS`, `ALL` once universes are refreshed), `SCAN_UNIVERSE_MAX` (default 250, 0 = no cap), `SCAN_PRICE_FILTER_ENABLED` (default `false`, so the scan covers every price; set `true` to apply `SCAN_MIN_PRICE` / `SCAN_MAX_PRICE`, default $20 to $50), `INGESTION_ENABLED` (scheduled price download, default off), `INGESTION_SYMBOLS`, `INGESTION_UNIVERSE_SIZE`. See `src/main/resources/application.properties` for the full list.
 
 ### Run it
 
@@ -100,6 +130,8 @@ Then open http://localhost:5173.
    Price download is only available in LIVE mode.
 
 3. Run a scan from the **Radar** tab (**Run scan**). A scheduled scan also runs after the US close on weekdays.
+
+4. Load SEC 13F filings for the tracked fund managers from the **Managers** tab (**Load filings now**). This needs `SEC_USER_AGENT`.
 
 ### Tests
 

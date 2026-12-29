@@ -88,7 +88,7 @@ Errors use RFC 9457 `ProblemDetail`:
 1. **Research & architecture.** Done in this document and `RESEARCH.md`.
 2. **MVP vertical slice.** Indicators, CAN SLIM, regime, setup, classification, demo + SEC + Alpaca providers, REST, analysis history, React detail page.
 3. **Institutional.** SEC 13F ingestion (EDGAR full-index, info-table XML), tracked-manager list, quarter-over-quarter deltas, conviction score from real data, investor explorer UI.
-4. **Discovery.** Universe scan job, ranking, filters (default price $20–$50, editable), comparison, watchlist.
+4. **Discovery.** Universe scan job, ranking, filters (optional price band, off by default; $20–$50 when switched on), comparison, watchlist.
 5. **Backtesting.** Point-in-time signal replay, SPY benchmark, CAGR/max drawdown/Sharpe/win rate/turnover, costs and slippage, walk-forward. Survivorship caveat (requires a delisted-securities source).
 6. **Production.** Alerts, auth (Spring Security), CI hardening, caching with TTL, observability.
 
