@@ -341,6 +341,55 @@ export interface MomentumTop {
   top: { rank: number; symbol: string; momentumPct: number; close: number; avgDollarVolume: number }[];
 }
 
+// --- Book momentum (GET /api/v1/backtests/momentum/book, /api/v1/momentum/book/top). Percent values. ---
+export interface BookCandidate {
+  symbol: string;
+  momentumPct: number;
+  close: number;
+  beta: number | null;
+  /** Percent of down days minus percent of up days over the momentum window; lower is smoother. */
+  smoothness: number | null;
+  removedBy: string | null;
+}
+export interface BookRanking {
+  date: string | null;
+  eligible: number;
+  withFullHistory: number;
+  afterBeta: number;
+  afterMomentum: number;
+  held: BookCandidate[];
+  heldWithoutSmoothness: string[];
+  removed: BookCandidate[];
+}
+export interface BookVersion { version: MomentumVersion; rebalances: number; avgHoldings: number | null; }
+export interface BookComparison {
+  against: string;
+  verdict: string;
+  oosAvgMonthlyExcessPct: number | null;
+  oosCi95LoPct: number | null;
+  oosCi95HiPct: number | null;
+  oosMonths: number;
+  oosRebalances: number;
+}
+export interface BookReport {
+  benchmark: string;
+  from: string | null;
+  to: string | null;
+  months: number;
+  rebalances: number;
+  inSampleMonths: number;
+  outOfSampleMonths: number;
+  outOfSampleFrom: string | null;
+  versions: BookVersion[];
+  verdicts: BookComparison[];
+  versionsTried: number;
+  versionsTriedNames: string[];
+  rebalancesWithNoStocks: number;
+  stoppedTrading: { version: string; symbol: string; lastBar: string; soldAt: number }[];
+  notes: string[];
+}
+export interface BookResult { report: BookReport; history: MomentumHistory; testableRebalances: number; }
+
 export interface PaperPosition {
   id: number; symbol: string; shares: number;
   entryDate: string; entryPrice: number; stopPrice: number;
@@ -515,6 +564,8 @@ export const api = {
   /** Errors carry the server's message (e.g. a 400 for a bad setting). Missing settings keep the server defaults. */
   momentumBacktest: () => send<MomentumResult>('/api/v1/backtests/momentum', 'GET'),
   momentumTop: () => send<MomentumTop>('/api/v1/momentum/top', 'GET'),
+  bookMomentumBacktest: () => send<BookResult>('/api/v1/backtests/momentum/book', 'GET'),
+  bookMomentumTop: () => send<BookRanking>('/api/v1/momentum/book/top', 'GET'),
   backtest: (strategy: string, symbols: string[], oosFrom?: string, settings?: BacktestSettings) =>
     send<BacktestReport>('/api/v1/backtests', 'POST',
       { strategy, symbols, ...(oosFrom ? { oosFrom } : {}), ...(settings ?? {}) }),

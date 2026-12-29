@@ -7,7 +7,7 @@ const signed = (v: number, d = 1) => (v < 0 ? MINUS : '+') + Math.abs(v).toFixed
 const pct = (v: number | null | undefined, d = 1) => (v == null ? '—' : `${signed(v, d)}%`);
 const plain = (v: number | null | undefined, d = 1, suffix = '') => (v == null ? '—' : `${v.toFixed(d)}${suffix}`);
 const MIN_MONTHS = 30;
-const DASHES = ['', '6 4', '2 3', '10 3 2 3'];
+const DASHES = ['', '6 4', '2 3', '10 3 2 3', '1 4'];
 
 /** One sentence, from the out-of-sample result after costs: momentum with the filter vs the benchmark. */
 function verdict({ report: r }: MomentumResult): string {
@@ -32,7 +32,7 @@ function verdict({ report: r }: MomentumResult): string {
 }
 
 /** Growth of 100 for every version on one chart; lines differ by dash pattern as well as color. */
-function GrowthChart({ versions, oosFrom }: { versions: MomentumVersion[]; oosFrom: string | null }) {
+export function GrowthChart({ versions, oosFrom }: { versions: MomentumVersion[]; oosFrom: string | null }) {
   const W = 640, H = 220, P = 30;
   const dates = versions[0].curve.map((p) => p.date);
   const values = versions.flatMap((v) => v.curve.map((p) => p.value));
