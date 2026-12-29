@@ -269,4 +269,30 @@ class ApiIntegrationTest {
         mvc.perform(delete("/api/v1/managers/0001167483")).andExpect(status().isNoContent());
         mvc.perform(delete("/api/v1/managers/0001167483")).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void demoModeKeepsTradingOffAndExplainsWhy() throws Exception {
+        mvc.perform(get("/api/v1/trading/overview").header("Host", "localhost:80").header("X-Stock-App-Trade", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.offReason", org.hamcrest.Matchers.containsString("DATA_MODE=DEMO")))
+                .andExpect(jsonPath("$.positions", hasSize(0)));
+        mvc.perform(post("/api/v1/trading/reviews").header("Host", "localhost:80").header("X-Stock-App-Trade", "1")
+                        .header("Origin", "http://localhost:5173").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kind\":\"BUY\",\"symbol\":\"AAPL\",\"shares\":1,\"limitPrice\":10,\"stopPrice\":9}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail", org.hamcrest.Matchers.containsString("DATA_MODE=DEMO")));
+    }
+
+    @Test
+    void anotherWebsiteCannotReachTrading() throws Exception {
+        mvc.perform(post("/api/v1/trading/cancel-buys").header("Host", "localhost:80").header("X-Stock-App-Trade", "1")
+                .header("Origin", "https://evil.example")).andExpect(status().isForbidden());
+        // the browser asks first before sending a custom header from another site, and gets no permission
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .options("/api/v1/trading/cancel-buys").header("Origin", "https://evil.example")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "X-Stock-App-Trade"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .doesNotExist("Access-Control-Allow-Origin"));
+    }
 }

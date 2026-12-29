@@ -352,6 +352,41 @@ export interface PaperPosition {
   problem?: string | null;
 }
 
+export type TradingMode = 'OFF' | 'PRACTICE' | 'REAL';
+export type TradeKind = 'BUY' | 'SELL' | 'STOP';
+export interface TradeReviewRequest { kind: TradeKind; symbol: string; shares?: number; limitPrice?: number; stopPrice?: number; }
+export interface TradeReview {
+  id: number; mode: TradingMode; kind: TradeKind; symbol: string; shares: number;
+  /** BUY: the limit. SELL: the last price. STOP: null. */
+  price: number | null; total: number | null; stopPrice: number | null; keptShares: number;
+  estimatedLoss: number | null; quote: { price: number; time: string; feed: string } | null;
+  expiresOn: string | null; warnings: string[];
+}
+export interface TradeOrder {
+  id: number; clientOrderId: string; mode: TradingMode; kind: TradeKind; symbol: string; shares: number;
+  price: number | null; stopPrice: number | null;
+  status: 'REVIEWED' | 'SUBMITTING' | 'ACCEPTED' | 'REJECTED' | 'NOT_SENT' | 'UNKNOWN';
+  alpacaOrderId: string | null; message: string | null; createdAt: string; updatedAt: string;
+}
+/** An order as Alpaca reports it. */
+export interface TradeOrderView {
+  id: string; symbol: string; side: string; type: string; status: string; shares: number; filledShares: number;
+  filledAvgPrice: number | null; limitPrice: number | null; stopPrice: number | null;
+  submittedAt: string | null; expiresAt: string | null;
+}
+export interface TradePosition {
+  symbol: string; shares: number; sellableShares: number; avgEntryPrice: number | null; currentPrice: number | null;
+  marketValue: number | null; unrealizedPnl: number | null;
+  stops: { shares: number; stopPrice: number; expiresAt: string | null }[];
+  unprotectedShares: number; suggestedStop: number | null;
+}
+/** With `offReason` set, trading is off and the account fields are null or empty. */
+export interface TradeOverview {
+  mode: TradingMode; offReason: string | null; maxOrderUsd: number; marketOpen: boolean | null; nextOpen: string | null;
+  cash: number | null; availableCash: number | null; positions: TradePosition[]; openOrders: TradeOrderView[];
+  history: TradeOrderView[]; problems: TradeOrder[];
+}
+
 function params(q: Record<string, string | number | undefined>): string {
   const qs = Object.entries(q)
     .filter(([, v]) => v !== undefined && v !== '' && v !== 0)
@@ -367,10 +402,10 @@ async function get<T>(path: string): Promise<T> {
 }
 
 /** JSON request that surfaces the server's ProblemDetail reason on failure; 204 → undefined. */
-async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
+async function send<T>(path: string, method: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   const r = await fetch(path, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? extraHeaders : { 'Content-Type': 'application/json', ...extraHeaders },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!r.ok) {
@@ -380,6 +415,10 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
   }
   return (r.status === 204 ? undefined : r.json()) as Promise<T>;
 }
+
+/** Trading requests carry a header that a page on another site is not allowed to send. */
+const trade = <T>(path: string, method: string, body?: unknown) =>
+  send<T>(`/api/v1/trading${path}`, method, body, { 'X-Stock-App-Trade': '1' });
 
 export const api = {
   radar: () => get<Radar>('/api/v1/radar'),
@@ -438,6 +477,12 @@ export const api = {
   },
   closePaperPosition: (id: number) => send<PaperPosition>(`/api/v1/paper/positions/${id}/close`, 'POST'),
   refreshPaper: () => send<{ closed: number }>('/api/v1/paper/refresh', 'POST'),
+  tradeOverview: () => trade<TradeOverview>('/overview', 'GET'),
+  /** Checks and saves an order for confirmation; sends nothing to Alpaca. */
+  reviewTrade: (request: TradeReviewRequest) => trade<TradeReview>('/reviews', 'POST', request),
+  submitTrade: (id: number) => trade<TradeOrder>(`/orders/${id}/submit`, 'POST'),
+  checkTrade: (id: number) => trade<TradeOrder>(`/orders/${id}/check`, 'POST'),
+  cancelUnfilledBuys: () => trade<{ cancelled: number; problems: string[] }>('/cancel-buys', 'POST'),
   backtestStrategies: () => get<Record<string, string>>('/api/v1/backtests/strategies'),
   patternStudy: (symbols?: string, limit?: number) =>
     get<PatternStudyReport>(`/api/v1/validation/patterns${params({ symbols, limit })}`),

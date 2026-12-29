@@ -80,6 +80,7 @@ src/main/java/com/lhakpa/stock_analyzer11102026/
 ├── universe/       SymbolMaster, UniverseCatalog, NasdaqTradedParser,
 │                   WikipediaConstituentsParser, UniverseRefreshService
 ├── paper/          PaperTradingService + PaperPositionStore (sim only — never live orders)
+├── trading/        Orders at Alpaca, placed only by the user's click — see "Trading" below
 ├── watchlist/      WatchlistService + WatchlistStore (end-of-day checks, transition-only alerts)
 ├── thirteenf/      SEC 13F holdings: ThirteenFLoader (EDGAR filings, OpenFIGI CUSIP→ticker), ThirteenFStore,
 │                   SecThirteenFProvider (InstitutionalDataProvider), ThirteenFRunner (background + weekly load)
@@ -89,15 +90,15 @@ src/main/java/com/lhakpa/stock_analyzer11102026/
 src/main/resources/db/migration/   V1 analysis_run · V2 scan tables · V3 price_history
                                    V4 paper_position · V5 universe · V6 validation_job
                                    V7 watchlist · V8 institutional_13f · V9 scan_pick_report
-                                   V10 scan_data_gaps
+                                   V10 scan_data_gaps · V11 trade_order
 frontend/src/
 ├── App.tsx         tab router: Radar · Scoreboard · Analyze · Watchlist · Market · Managers · Backtest · Paper ·
-│                   Validate · Ingestion
+│                   Trade · Validate · Ingestion
 ├── api.ts          fetch wrappers (all /api/v1/*)
 ├── ErrorBoundary.tsx  per-tab isolation
 ├── views/          one per tab; AnalyzeView.test.tsx is a unit test (fixtures in __fixtures__/)
 └── components/     CandleChart.tsx + CandleChart.test.tsx
-frontend/e2e/app.spec.ts   Playwright suite (12 tests: 7 tab smoke tests + 5 flows) — outside src/
+frontend/e2e/app.spec.ts   Playwright suite (15 tests: 9 tab smoke tests + 6 flows) — outside src/
 ```
 
 ## API surface (all under `/api/v1`)
@@ -108,6 +109,8 @@ frontend/e2e/app.spec.ts   Playwright suite (12 tests: 7 tab smoke tests + 5 flo
 - Market: `GET /market/regime` · `GET /market/breadth` · `GET /market/sectors`
 - Backtest: `GET /backtests/strategies` · `POST /backtests`
 - Paper: `GET /paper/positions` · `POST /paper/positions` · `POST /paper/positions/{id}/close` · `POST /paper/refresh`
+- Trading: `GET /trading/overview` · `POST /trading/reviews` · `POST /trading/orders/{id}/submit`
+  · `POST /trading/orders/{id}/check` · `POST /trading/cancel-buys` (all behind `TradingAccessGuard`)
 - Watchlist: `GET /watchlist` · `POST /watchlist` · `DELETE /watchlist/{symbol}` · `POST /watchlist/check`
   · `GET /watchlist/alerts` · `POST /watchlist/alerts/{id}/read` · `POST /watchlist/alerts/read-all`
 - Ingestion: `GET /ingestion/status` · `POST /ingestion/runs`
@@ -169,8 +172,33 @@ mode and a non-blank `SEC_USER_AGENT`; otherwise the loader bean is null and the
 filed up to 45 days late, never live trades. All provider calls go through
 `ResilientExecutor` (bounded retry + min-interval rate limiting — Alpaca ~310ms,
 SEC ~120ms). Provider failures are never cached; `ProviderUnavailableException`/
-`TickerNotFoundException` map to 503/404. **Never place real orders** —
-paper trading is simulated only.
+`TickerNotFoundException` map to 503/404. The `paper/` ledger is simulated only and never
+sends an order.
+
+## Trading — orders at Alpaca (`trading/`)
+
+**Real orders are allowed only through the Trade tab, only when the user clicks, and only with
+`TRADING_MODE=REAL`.** Claude never places a real order, and asks before sending a practice one.
+
+- `TRADING_MODE` = `OFF`, `PRACTICE` (default, Alpaca paper account, `ALPACA_API_KEY`) or `REAL`
+  (`ALPACA_LIVE_API_KEY`/`ALPACA_LIVE_API_SECRET`). The mode alone picks the account URL (`TradingMode`);
+  never use `ALPACA_TRADING_BASE_URL` for orders. Off when `DATA_MODE=DEMO` or the server is not on loopback.
+- Flow: `review` saves a `trade_order` row with a unique `client_order_id` → `submit` claims it once → `OrderDesk` sends it.
+
+**Invariants that must not regress** (each has a test in `src/test/.../trading/`):
+- No scheduler, scan, ingestion run or exit rule may reach this package (`TradingIsolationTest`).
+- Orders never go through `ResilientExecutor` retries or `HttpErrors`. After a timeout or 5xx, look the order
+  up by `client_order_id`; never send it again. An `UNKNOWN` order blocks a repeat until it is resolved.
+- Every buy is a whole-share limit order with a stop at Alpaca (`oto`, `gtc`), paid from cash, never margin.
+  `MAX_ORDER_USD` applies to buys only and must never block a sell.
+- Sell order of steps: confirm the stop is cancelled, put a stop on the shares that stay, sell, put the stop back
+  if the sell fails. A cancel counts only when the order's own status says so (Alpaca returns 204 either way).
+- A stop with status `held` protects nothing: it waits until its buy fills completely.
+- Cancel buys one by one. Alpaca's `DELETE /v2/orders` would cancel the protective stops too.
+- Never swap a working stop for one at or above the current price (`Holding.stopPrice`).
+- `xfwd: true` in `frontend/vite.config.ts` stays: it tells `TradingAccessGuard` who is calling, so another computer
+  is refused even when the dev server is started with `--host` (`viteConfig.test.ts`).
+- Never log or return keys.
 
 ## Testing
 

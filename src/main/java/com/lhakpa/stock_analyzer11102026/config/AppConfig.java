@@ -48,7 +48,7 @@ import java.util.concurrent.Executors;
 @EnableCaching
 @EnableScheduling
 @EnableConfigurationProperties({ScoringProperties.class, DataProperties.class, ScanProperties.class,
-        IngestionProperties.class})
+        IngestionProperties.class, com.lhakpa.stock_analyzer11102026.trading.TradingProperties.class})
 public class AppConfig {
 
     @Bean
@@ -278,6 +278,19 @@ public class AppConfig {
     PaperTradingService paperTradingService(PaperPositionStore positions, PriceBarStore bars,
                                             ScoringProperties scoring) {
         return new PaperTradingService(positions, bars, scoring);
+    }
+
+    /** Places orders only when the user clicks: never pass this bean to a scheduler, scan, ingestion run or exit rule. */
+    @Bean
+    com.lhakpa.stock_analyzer11102026.trading.TradingService tradingService(
+            com.lhakpa.stock_analyzer11102026.trading.TradingProperties trading, DataProperties data, JdbcTemplate jdbc,
+            Clock clock, @org.springframework.beans.factory.annotation.Value("${server.address:}") String serverAddress) {
+        return com.lhakpa.stock_analyzer11102026.trading.TradingService.create(trading, data, serverAddress, jdbc, clock);
+    }
+
+    @Bean
+    com.lhakpa.stock_analyzer11102026.trading.TradingAccessGuard tradingAccessGuard() {
+        return new com.lhakpa.stock_analyzer11102026.trading.TradingAccessGuard();
     }
 
     // ── SEC 13F institutional holdings ────────────────────────────────────────
