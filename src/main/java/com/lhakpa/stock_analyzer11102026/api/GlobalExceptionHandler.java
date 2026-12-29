@@ -52,6 +52,16 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.CONFLICT, "Scan already running", e.getMessage());
     }
 
+    @ExceptionHandler(com.lhakpa.stock_analyzer11102026.trading.TradingService.TradeRefusedException.class)
+    ProblemDetail tradeRefused(com.lhakpa.stock_analyzer11102026.trading.TradingService.TradeRefusedException e) {
+        return problem(HttpStatus.CONFLICT, "Order not allowed", e.getMessage());
+    }
+
+    @ExceptionHandler(com.lhakpa.stock_analyzer11102026.trading.TradingAccessGuard.TradingAccessException.class)
+    ProblemDetail tradingAccess(com.lhakpa.stock_analyzer11102026.trading.TradingAccessGuard.TradingAccessException e) {
+        return problem(HttpStatus.FORBIDDEN, "Trading request refused", e.getMessage());
+    }
+
     @ExceptionHandler(ProviderUnavailableException.class)
     ProblemDetail unavailable(ProviderUnavailableException e) {
         log.warn("provider unavailable: {}", e.getMessage());

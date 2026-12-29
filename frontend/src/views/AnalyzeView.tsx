@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type AnalysisReport, type ComponentScore, type HealthComponent } from '../api';
 import CandleChart from '../components/CandleChart';
 import { takePendingAnalyze } from '../analyzeLink';
+import type { TradeDraft } from '../tradeLink';
 
 function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
   const pct = c.maxPoints > 0 ? (c.points / c.maxPoints) * 100 : 0;
@@ -21,7 +22,7 @@ function ComponentRow({ c }: { c: ComponentScore | HealthComponent }) {
 }
 
 /** {@code initialTicker}, or a ticker another tab linked to: analyze it on open. */
-export default function AnalyzeView({ initialTicker }: { initialTicker?: string } = {}) {
+export default function AnalyzeView({ initialTicker, onTrade }: { initialTicker?: string; onTrade?: (draft: TradeDraft) => void } = {}) {
   const [opened] = useState(() => initialTicker ?? takePendingAnalyze());
   const [ticker, setTicker] = useState(opened ?? '');
   const [analyzed, setAnalyzed] = useState<string | null>(null);
@@ -92,6 +93,10 @@ export default function AnalyzeView({ initialTicker }: { initialTicker?: string 
               </span>
               <span className="muted small">as of {report.asOf}</span>
               <button className="ghost" onClick={addToWatchlist}>Add to watchlist</button>
+              {onTrade && (
+                <button className="action" onClick={() => onTrade({
+                  ticker: report.ticker, entry: report.tradeSetup.entry, stop: report.tradeSetup.stop })}>Buy</button>
+              )}
             </div>
           </div>
           {report.dataGap && <p className="panel small" role="status">{report.dataGap.message}</p>}
